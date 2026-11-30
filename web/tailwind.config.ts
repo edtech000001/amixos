@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss';
+import plugin from 'tailwindcss/plugin';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const sharedPreset = require('../shared/tailwind-preset.js');
 
@@ -30,7 +31,17 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // Container-width breakpoints (c-md:, c-lg:…) for list screens: in the
+    // split view (components/dashboard/SplitSection.tsx) the list sits in a
+    // narrow column on a wide window, so its columns must follow the COLUMN's
+    // width, not the window's. Needs a `@container`-type ancestor (SplitSection).
+    plugin(({ addVariant }) => {
+      for (const [k, w] of [['sm', 640], ['md', 768], ['lg', 1024], ['xl', 1280], ['2xl', 1536]] as const) {
+        addVariant(`c-${k}`, `@container (min-width: ${w}px)`);
+      }
+    }),
+  ],
 };
 
 export default config;

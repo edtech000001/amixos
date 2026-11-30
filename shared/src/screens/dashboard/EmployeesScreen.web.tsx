@@ -104,6 +104,8 @@ export interface HourTotalItem {
 }
 
 export interface EmployeesScreenProps {
+  /** Row open in the web split view's right pane (highlighted). */
+  activeId?: string | null;
   employees: EmployeeListItem[];
   timesheets: TimesheetListItem[];
   /** Per-worker hour totals for the current pay period (Hours tab). */
@@ -155,6 +157,7 @@ export function EmployeesScreen({
   modalsSlot,
   loading,
   businessId,
+  activeId,
 }: EmployeesScreenProps) {
   const { t: full, locale } = useLang();
   const t = full.dashboard.employees;
@@ -356,7 +359,7 @@ export function EmployeesScreen({
   );
 
   return (
-    <div className="px-6 lg:px-8 pt-6 pb-12">
+    <div className="px-6 c-lg:px-8 pt-6 pb-12">
       {/* Header */}
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div>
@@ -561,7 +564,7 @@ export function EmployeesScreen({
                 data-scroll-anchor={e.id}
                 onClick={(ev) => rowClick(ev, e.id, i)}
                 className={`[content-visibility:auto] [contain-intrinsic-size:auto_72px] w-full text-left flex items-center gap-3 px-5 py-4 hover:bg-surface transition-colors select-none ${
-                  selectedIds.has(e.id) ? 'bg-primary/5' : ''
+                  selectedIds.has(e.id) ? 'bg-primary/5' : activeId === e.id ? 'bg-primary/10 ring-2 ring-inset ring-primary' : ''
                 } ${i < orderedEmployees.length - 1 ? 'border-b border-border-soft' : ''}`}
               >
                 {selectionMode ? (
@@ -587,22 +590,22 @@ export function EmployeesScreen({
                   <p className="text-sm font-semibold text-ink break-words">
                     {e.firstName} {e.lastName}
                   </p>
-                  {badges ? <div className="md:hidden flex flex-wrap items-center gap-1.5 mt-1">{badges}</div> : null}
-                  <p className="md:hidden text-xs text-faint mt-1 truncate">
+                  {badges ? <div className="c-md:hidden flex flex-wrap items-center gap-1.5 mt-1">{badges}</div> : null}
+                  <p className="c-md:hidden text-xs text-faint mt-1 truncate">
                     {roleLabel(e.role, lang)} · {PAY_TYPES[e.payType]} ${Number(e.payRate ?? 0).toFixed(2)}
                     {e.phone ? ` · ${e.phone}` : ''}
                   </p>
                 </div>
-                <span className="hidden md:block w-40 shrink-0 text-sm text-muted truncate">
+                <span className="hidden c-md:block w-40 shrink-0 text-sm text-muted truncate">
                   {roleLabel(e.role, lang)}
                 </span>
-                <span className="hidden md:block w-44 shrink-0 text-xs text-muted">
+                <span className="hidden c-md:block w-44 shrink-0 text-xs text-muted">
                   {PAY_TYPES[e.payType]} ${Number(e.payRate ?? 0).toFixed(2)}
                 </span>
-                <span className="hidden lg:block w-40 shrink-0 text-xs text-faint truncate">
+                <span className="hidden c-lg:block w-40 shrink-0 text-xs text-faint truncate">
                   {e.phone ?? ''}
                 </span>
-                <span className="hidden md:flex w-40 shrink-0 flex-wrap items-center gap-1.5">
+                <span className="hidden c-md:flex w-40 shrink-0 flex-wrap items-center gap-1.5">
                   {badges}
                 </span>
               </button>

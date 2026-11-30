@@ -133,6 +133,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
       list.push(h);
       by.set(h.periodStart, list);
     });
+    by.forEach(list => list.sort((a, b) => a.name.localeCompare(b.name)));
     return Array.from(by.entries()).sort((a, b) => b[0].localeCompare(a[0]));
   }, [filtered]);
 

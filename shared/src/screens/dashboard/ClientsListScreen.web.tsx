@@ -95,6 +95,8 @@ const CLIENT_QUICK_CHIPS: { key: ClientQuickFilter; Icon: typeof User }[] = [
 ];
 
 export interface ClientsListScreenProps {
+  /** Row open in the web split view's right pane (highlighted). */
+  activeId?: string | null;
   loading: boolean;
   clients: ClientListItem[];
   search: string;
@@ -167,6 +169,7 @@ export function ClientsListScreen({
   loadError = false,
   onRetryLoad,
   onFiltersChange,
+  activeId,
 }: ClientsListScreenProps) {
   const { t: full, locale } = useLang();
   const t = full.dashboard.clients;
@@ -366,7 +369,7 @@ export function ClientsListScreen({
   };
 
   return (
-    <div className="p-6 lg:p-8">
+    <div className="p-6 c-lg:p-8">
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
@@ -525,6 +528,7 @@ export function ClientsListScreen({
                   search={search}
                   selectMode={selectMode}
                   isChecked={selectedIds.has(c.id)}
+                  active={activeId === c.id}
                   onToggleSelect={handleSelectClick}
                   onClientPress={onClientPress}
                   onEditPress={onEditPress}
@@ -564,6 +568,7 @@ const ClientRow = memo(function ClientRow({
   search,
   selectMode,
   isChecked,
+  active,
   onToggleSelect,
   onClientPress,
   onEditPress,
@@ -575,6 +580,7 @@ const ClientRow = memo(function ClientRow({
   search: string;
   selectMode: boolean;
   isChecked: boolean;
+  active?: boolean;
   onToggleSelect: (id: string, shiftKey?: boolean) => void;
   onClientPress: (id: string) => void;
   onEditPress?: (id: string) => void;
@@ -584,7 +590,7 @@ const ClientRow = memo(function ClientRow({
   return (
     // content-visibility skips layout/paint for offscreen rows — keeps huge
     // client lists cheap. Intrinsic size ≈ row height so scrolling stays smooth.
-    <div className={`[content-visibility:auto] [contain-intrinsic-size:auto_76px] group flex items-center gap-3 px-5 py-4 border-b border-b-border-soft last:border-b-0 ${isChecked ? 'bg-primary/5' : 'hover:bg-surface'}`}>
+    <div className={`[content-visibility:auto] [contain-intrinsic-size:auto_76px] group flex items-center gap-3 px-5 py-4 border-b border-b-border-soft last:border-b-0 ${isChecked ? 'bg-primary/5' : active ? 'bg-primary/10 ring-2 ring-inset ring-primary' : 'hover:bg-surface'}`}>
       {/* Checkbox only exists while selection mode is on (jobs-list pattern). */}
       {selectMode ? (
         <span
@@ -612,7 +618,7 @@ const ClientRow = memo(function ClientRow({
               : (c.company || '—')}
           </span>
           {/* Compact meta under the name only when the columns are hidden. */}
-          <span className="md:hidden flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
+          <span className="c-md:hidden flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
             {c.phoneDisplay ? <span className="flex items-center gap-1 text-xs text-faint"><Phone size={11} /> {c.phoneDisplay}</span> : null}
             {c.emailDisplay ? (
               <span className="flex items-center gap-1 text-xs text-faint min-w-0">
@@ -633,13 +639,13 @@ const ClientRow = memo(function ClientRow({
         {/* Aligned columns across the row's width: phone | email | location.
            Fixed widths keep every row lined up; they drop off as the window
            narrows (xl → lg → md). */}
-        <span className="hidden md:flex w-44 shrink-0 items-center gap-1 text-xs text-faint">
+        <span className="hidden c-md:flex w-44 shrink-0 items-center gap-1 text-xs text-faint">
           {c.phoneDisplay ? (<><Phone size={11} className="shrink-0" /> {c.phoneDisplay}</>) : null}
         </span>
-        <span className="hidden lg:flex w-64 shrink-0 items-center gap-1 text-xs text-faint min-w-0">
+        <span className="hidden c-lg:flex w-64 shrink-0 items-center gap-1 text-xs text-faint min-w-0">
           {c.emailDisplay ? (<><Mail size={11} className="shrink-0" /> <span className="truncate">{c.emailDisplay}</span></>) : null}
         </span>
-        <span className="hidden xl:flex w-44 shrink-0 items-center gap-1 text-xs text-faint min-w-0">
+        <span className="hidden c-xl:flex w-44 shrink-0 items-center gap-1 text-xs text-faint min-w-0">
           {c.city ? (<><MapPin size={11} className="shrink-0" /> <span className="truncate">{c.city}{c.state ? `, ${c.state}` : ''}</span></>) : null}
         </span>
       </button>

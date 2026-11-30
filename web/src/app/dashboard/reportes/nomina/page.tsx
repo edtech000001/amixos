@@ -45,6 +45,9 @@ interface PaymentRow {
   hours?: number | null;
   created_at?: string | null;
   components?: Record<string, number> | null;
+  check_deducted?: number | null;
+  check_added?: number | null;
+  check_adjust_note?: string | null;
 }
 
 export default function NominaPage() {
@@ -121,14 +124,27 @@ export default function NominaPage() {
     [frequency, offset, anchorDate, customDays],
   );
 
-  const periodLabel = useMemo(() => {
+  const labelFor = (p: { start: Date; end: Date }) => {
     // Calendar-month label only when monthly with no anchor; otherwise show the range.
     if (frequency === 'monthly' && !anchorDate) {
-      return period.start.toLocaleDateString(dateLocale, { month: 'long', year: 'numeric' });
+      return p.start.toLocaleDateString(dateLocale, { month: 'long', year: 'numeric' });
     }
     const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
-    return `${period.start.toLocaleDateString(dateLocale, opts)} – ${period.end.toLocaleDateString(dateLocale, { ...opts, year: 'numeric' })}`;
-  }, [frequency, anchorDate, period, dateLocale]);
+    return `${p.start.toLocaleDateString(dateLocale, opts)} – ${p.end.toLocaleDateString(dateLocale, { ...opts, year: 'numeric' })}`;
+  };
+  const periodLabel = useMemo(() => labelFor(period), [frequency, anchorDate, period, dateLocale]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Period picker: the current period back ~13 months (jump instead of tapping ‹ repeatedly).
+  const periodOptions = useMemo(() => {
+    const stop = new Date();
+    stop.setMonth(stop.getMonth() - 13);
+    const out: { offset: number; label: string; group: string }[] = [];
+    for (let o = 0; o > -400; o--) {
+      const p = getPayrollPeriod(frequency, new Date(), o, parsePayrollAnchor(anchorDate), customDays);
+      if (p.end < stop) break;
+      out.push({ offset: o, label: labelFor(p), group: p.end.toLocaleDateString(dateLocale, { month: 'long', year: 'numeric' }) });
+    }
+    return out;
+  }, [frequency, anchorDate, customDays, dateLocale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Job custom-field keys the active pay formula reads — the inputs RPC only
   // collects raw values for these; a formula edit that references NEW keys
@@ -146,7 +162,7 @@ export default function NominaPage() {
     const bid = business.id;
     // 2 RPCs (migration 186) replace 5 whole/period-table downloads: the
     // server aggregates hours per employee; pay math runs client-side.
-    const [inputsRes, ledgerRes] = await Promise.all([
+    const [inputsRes, ledgerRes, adjRes] = await Promise.all([
       supabase.rpc('payroll_period_inputs', {
         p_business_id: bid, p_start: period.startStr, p_end: period.endStr,
         p_jcf_keys: jcfKeys.length ? jcfKeys : null,
@@ -154,6 +170,9 @@ export default function NominaPage() {
       supabase.rpc('payroll_period_ledger', {
         p_business_id: bid, p_start: period.startStr, p_end: period.endStr,
       }),
+      // shortcut: the ledger RPC (186) predates check adjustments (277); fetched beside it until the RPC is updated.
+      supabase.from('payroll_payments').select('id, check_deducted, check_added, check_adjust_note')
+        .eq('business_id', bid).lte('period_start', period.endStr).gte('period_end', period.startStr).limit(1000),
     ]);
     if (!inputsRes.error) {
       type Raw = {
@@ -190,7 +209,8 @@ export default function NominaPage() {
         loan_balances?: Record<string, number> | null;
         loan_entries?: Record<string, { id: string; amount: number; note: string | null; entryDate: string }[]> | null;
       };
-      setPayments(led.payments ?? []);
+      const adj = new Map(((adjRes.error ? [] : adjRes.data) ?? []).map(a => [a.id as string, a]));
+      setPayments((led.payments ?? []).map(p => ({ ...p, ...adj.get(p.id) })));
       const balances: Record<string, number> = {};
       for (const [k, v] of Object.entries(led.loan_balances ?? {})) balances[k] = Number(v) || 0;
       setLoanBalances(balances);
@@ -294,6 +314,9 @@ export default function NominaPage() {
           hours: p.hours ?? null,
           paidAt: p.created_at ?? null,
           components: p.components ?? null,
+          deducted: Number(p.check_deducted ?? 0),
+          added: Number(p.check_added ?? 0),
+          adjustNote: p.check_adjust_note ?? null,
         })),
         breakdown: breakdownByEmp.get(r.employeeId) ?? { jobs: [], loggedHours: 0, workedHours: 0, drivenHours: 0, totalHours: 0 },
       };
@@ -504,6 +527,9 @@ export default function NominaPage() {
       onCustomDaysChange={onCustomDaysChange}
       onPrevPeriod={() => setOffset(o => o - 1)}
       onNextPeriod={() => setOffset(o => o + 1)}
+      periodOptions={periodOptions}
+      periodOffset={offset}
+      onPickPeriod={setOffset}
       rows={rows}
       locationSwitcher={<LocationSwitcher />}
       config={config}

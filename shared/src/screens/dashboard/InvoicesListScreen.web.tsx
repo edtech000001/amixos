@@ -49,6 +49,8 @@ export interface InvoiceListItem {
 }
 
 export interface InvoicesListScreenProps {
+  /** Row open in the web split view's right pane (highlighted). */
+  activeId?: string | null;
   /** Business payroll config — powers the pay-period presets in the date
    *  filter (same quick chips as the jobs list). */
   payPeriod?: { frequency: unknown; anchorDate: unknown; customDays?: unknown };
@@ -150,6 +152,7 @@ export function InvoicesListScreen({
   loadError = false,
   onRetryLoad,
   onFiltersChange,
+  activeId,
 }: InvoicesListScreenProps) {
   const { t: full, locale } = useLang();
   const t = full.dashboard.invoices;
@@ -479,7 +482,7 @@ export function InvoicesListScreen({
     .replace('{{count}}', String(selectedIds.size));
 
   return (
-    <div className={`p-6 lg:p-8 ${selectMode ? 'pb-28' : ''}`}>
+    <div className={`p-6 c-lg:p-8 ${selectMode ? 'pb-28' : ''}`}>
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
@@ -490,12 +493,14 @@ export function InvoicesListScreen({
         </div>
         <div className="flex items-center gap-2">
           {onPriceSheetPress ? (
-            <button onClick={onPriceSheetPress} className="flex items-center gap-2 bg-card border border-border text-ink px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-surface shadow-sm">
-              <DollarSign size={16} /> {full.dashboard.settings.priceSheet.title}
+            <button onClick={onPriceSheetPress} title={full.dashboard.settings.priceSheet.title} aria-label={full.dashboard.settings.priceSheet.title}
+              className="flex items-center gap-2 whitespace-nowrap bg-card border border-border text-ink px-3 c-sm:px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-surface shadow-sm">
+              {/* Icon-only in the narrow split-view column. */}
+              <DollarSign size={16} /> <span className="hidden c-sm:inline">{full.dashboard.settings.priceSheet.title}</span>
             </button>
           ) : null}
           {onNewInvoicePress ? (
-            <button onClick={onNewInvoicePress} className="flex items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:opacity-90">
+            <button onClick={onNewInvoicePress} className="flex items-center gap-2 whitespace-nowrap bg-primary text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:opacity-90">
               <Plus size={16} /> {t.newInvoice}
             </button>
           ) : null}
@@ -704,7 +709,7 @@ export function InvoicesListScreen({
                       data-scroll-anchor={inv.id}
                       onClick={(e) => (selectMode ? handleSelectClick(inv.id, e.shiftKey) : onInvoicePress(inv.id))}
                       className={`[content-visibility:auto] [contain-intrinsic-size:auto_72px] w-full flex items-center gap-4 px-5 py-4 border-b border-border-soft last:border-b-0 text-left transition-colors ${
-                        selectMode && selectedIds.has(inv.id) ? 'bg-primary/5' : 'hover:bg-surface'
+                        selectMode && selectedIds.has(inv.id) ? 'bg-primary/5' : activeId === inv.id ? 'bg-primary/10 ring-2 ring-inset ring-primary' : 'hover:bg-surface'
                       }`}
                     >
                       {selectMode ? (
@@ -717,15 +722,15 @@ export function InvoicesListScreen({
                       {/* Aligned columns: number | status | client | due | amount.
                          Fixed widths keep rows lined up; on narrow windows the
                          columns collapse back under the number. */}
-                      <div className="flex-1 md:flex-none md:w-36 min-w-0">
+                      <div className="flex-1 c-md:flex-none c-md:w-36 min-w-0">
                         <span className="block text-sm font-semibold text-ink truncate">{inv.invoiceNumber}</span>
-                        <span className="md:hidden flex items-center gap-2 flex-wrap mt-0.5">
+                        <span className="c-md:hidden flex items-center gap-2 flex-wrap mt-0.5">
                           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${pill}`}>{pillLabel}</span>
                         </span>
                         {/* Own line on narrow widths, matching mobile. */}
-                        {reminderPill ? <span className="md:hidden flex mt-1">{reminderPill}</span> : null}
-                        {collectPill ? <span className="md:hidden flex mt-1">{collectPill}</span> : null}
-                        <span className="md:hidden block text-xs text-faint mt-0.5 truncate">
+                        {reminderPill ? <span className="c-md:hidden flex mt-1">{reminderPill}</span> : null}
+                        {collectPill ? <span className="c-md:hidden flex mt-1">{collectPill}</span> : null}
+                        <span className="c-md:hidden block text-xs text-faint mt-0.5 truncate">
                           {client}
                           {inv.company ? ` · ${inv.company}` : ''}
                           {due ? ` · ${t.dueShort.replace('{{date}}', due)}` : ''}
@@ -733,12 +738,12 @@ export function InvoicesListScreen({
                           {overdueAgo ? ` · ${overdueAgo}` : ''}
                         </span>
                       </div>
-                      <span className="hidden md:flex w-36 shrink-0 flex-col items-start gap-1">
+                      <span className="hidden c-md:flex w-36 shrink-0 flex-col items-start gap-1">
                         <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${pill}`}>{pillLabel}</span>
                         {reminderPill}
                         {collectPill}
                       </span>
-                      <span className="hidden md:block flex-1 min-w-0 truncate">
+                      <span className="hidden c-md:block flex-1 min-w-0 truncate">
                         <span className="text-sm text-muted">{client}</span>
                         {inv.company ? <span className="text-xs text-faint"> · {inv.company}</span> : null}
                       </span>
@@ -746,7 +751,7 @@ export function InvoicesListScreen({
                          "overdue by Nd" to "overd…" while the client column
                          hogged the slack. The client column flexes, so this one
                          takes exactly what the date needs and no more. */}
-                      <span className="hidden lg:block shrink-0 text-xs text-faint whitespace-nowrap text-right">
+                      <span className="hidden c-lg:block shrink-0 text-xs text-faint whitespace-nowrap text-right">
                         {due ? t.dueShort.replace('{{date}}', due) : ''}
                         {sentAgo ? `${due ? ' · ' : ''}${sentAgo}` : ''}
                         {overdueAgo ? `${due ? ' · ' : ''}${overdueAgo}` : ''}

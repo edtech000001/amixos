@@ -36,6 +36,10 @@ export interface PayrollPaymentEntry {
   paidAt: string | null;
   /** Formula job-field counts this check paid for (label → number). */
   components?: Record<string, number> | null;
+  /** Taken out of / added to this check (migration 277). */
+  deducted?: number;
+  added?: number;
+  adjustNote?: string | null;
 }
 
 
@@ -90,6 +94,10 @@ export interface PayrollScreenProps {
   periodStartStr?: string;
   onPrevPeriod: () => void;
   onNextPeriod: () => void;
+  /** Jump list for the period picker (offset 0 = current). */
+  periodOptions?: { offset: number; label: string; group?: string }[];
+  periodOffset?: number;
+  onPickPeriod?: (offset: number) => void;
   rows: PayrollScreenRow[];
   /** Pay components (overtime / driver pay); onConfigChange persists it. */
   config: PayrollConfig;
@@ -156,6 +164,9 @@ export function PayrollScreen({
   periodStartStr,
   onPrevPeriod,
   onNextPeriod,
+  periodOptions,
+  periodOffset,
+  onPickPeriod,
   rows,
   config,
   onConfigChange,
@@ -180,6 +191,13 @@ export function PayrollScreen({
   onEditLoan,
 }: PayrollScreenProps) {
   const sheetSides = useSheetSides();
+  const [periodPickOpen, setPeriodPickOpen] = useState(false);
+  // Picker sections: periods grouped by the month they end in, newest first.
+  const periodGroups = (periodOptions ?? []).reduce<{ group: string; items: NonNullable<typeof periodOptions> }[]>((acc, o) => {
+    const g = o.group ?? '';
+    if (acc[acc.length - 1]?.group === g) acc[acc.length - 1].items.push(o); else acc.push({ group: g, items: [o] });
+    return acc;
+  }, []);
   const { t: full } = useLang();
   const t = full.dashboard.reports.payroll;
   const c = useThemeColors();
@@ -381,6 +399,9 @@ export function PayrollScreen({
   const [method, setMethod] = useState<PayMethod>(defaultPayMethod);
   const [checkNumber, setCheckNumber] = useState('');
   const [bonus, setBonus] = useState('');
+  // Typed amount when the computed pay is $0 (salary not set, already paid…) —
+  // saves going through Record payment.
+  const [payAmount, setPayAmount] = useState('');
 
   // Worker whose hours breakdown sheet is open.
   const [detailRow, setDetailRow] = useState<PayrollScreenRow | null>(null);
@@ -428,6 +449,8 @@ export function PayrollScreen({
     Math.max(0, Math.round((r.pay + bonusTotal(r) - paidTotal(r)) * 100) / 100);
   const checkHoursOf = (r: PayrollScreenRow) =>
     Math.max(0, Math.round((r.hours - paidHours(r)) * 100) / 100);
+  const needsPayAmount = !!payRow && checkBaseOf(payRow) <= 0;
+  const payBase = !payRow ? 0 : needsPayAmount ? (parseFloat(payAmount) || 0) : checkBaseOf(payRow);
   /** What's still owed across ALL workers — the number that matters most. */
   const totalPending = rows.reduce((sum, r) => sum + checkBaseOf(r), 0);
   /** Formula components still unpaid: period totals − already-recorded. */
@@ -488,6 +511,7 @@ export function PayrollScreen({
     setMethod(defaultPayMethod);
     setCheckNumber('');
     setBonus('');
+    setPayAmount('');
     setLoanDeduct('');
     setAdvance(''); setAdvanceReason(''); setAdvanceOpen(false);
     setAddAmount(''); setAddReason(''); setAddOpen(false);
@@ -508,7 +532,7 @@ export function PayrollScreen({
       method,
       method === 'check' ? checkNumber.trim() : '',
       parseFloat(bonus) || 0,
-      checkBaseOf(payRow),
+      payBase,
       checkHoursOf(payRow),
       checkComponentsOf(payRow),
       undefined,
@@ -572,7 +596,7 @@ export function PayrollScreen({
   };
   const loanFormOpen = showAddLoan || showAddPayment || !!editingEntry;
   // Live total shown big at the top of the sheet: what's owed + bonus.
-  const modalTotal = payRow ? checkBaseOf(payRow) + (parseFloat(bonus) || 0) : 0;
+  const modalTotal = payBase + (parseFloat(bonus) || 0);
   const payDeducted = (parseFloat(loanDeduct) || 0) + advanceAmt;
   const netToPay = modalTotal - payDeducted + addAmt;
   // − Deduct / + Add live top-right, beside the sheet's X. Highlight via
@@ -752,11 +776,57 @@ export function PayrollScreen({
           <Pressable onPress={onPrevPeriod} hitSlop={8} className="p-2 rounded-xl active:bg-border-soft">
             <ChevronLeft size={20} color={c.muted} />
           </Pressable>
-          <Text className="text-sm font-semibold text-ink">{periodLabel}</Text>
+          <Pressable onPress={() => setPeriodPickOpen(true)} disabled={!onPickPeriod} accessibilityRole="button" accessibilityHint={t.pickPeriod}
+            className="flex-row items-center gap-1 px-3 py-1.5 rounded-xl active:bg-border-soft">
+            <Text className="text-sm font-semibold text-ink">{periodLabel}</Text>
+            {onPickPeriod ? <ChevronDown size={14} color={c.muted} /> : null}
+          </Pressable>
           <Pressable onPress={onNextPeriod} hitSlop={8} className="p-2 rounded-xl active:bg-border-soft">
             <ChevronRight size={20} color={c.muted} />
           </Pressable>
         </View>
+
+        <RNModal visible={periodPickOpen} transparent animationType="fade" onRequestClose={() => setPeriodPickOpen(false)}>
+          <View className="flex-1 justify-end">
+            <Pressable onPress={() => setPeriodPickOpen(false)} style={SHEET_BACKDROP} />
+            <View className="bg-card rounded-t-3xl pt-3 pb-8 max-h-[80%]" style={sheetSides}>
+              <View className="items-center mb-3"><View className="w-10 h-1 bg-border rounded-full" /></View>
+              <View className="flex-row items-center justify-between px-5 mb-3">
+                <Text className="text-lg font-bold text-ink">{t.pickPeriod}</Text>
+                <Pressable onPress={() => setPeriodPickOpen(false)} hitSlop={10} accessibilityRole="button" className="p-1">
+                  <X size={20} color={c.faint} />
+                </Pressable>
+              </View>
+              <ScrollView contentContainerClassName="px-5 pb-4">
+                {periodGroups.map(g => (
+                  <View key={g.group} className="mb-4">
+                    <Text className="text-[11px] font-semibold text-faint uppercase tracking-wide mb-2 ml-1">{g.group}</Text>
+                    <View className="rounded-2xl border border-border-soft overflow-hidden">
+                      {g.items.map((o, i) => {
+                        const sel = o.offset === periodOffset;
+                        const cur = o.offset === 0;
+                        return (
+                          <Pressable key={o.offset} onPress={() => { onPickPeriod?.(o.offset); setPeriodPickOpen(false); }}
+                            accessibilityRole="button" accessibilityState={{ selected: sel }}
+                            className={`flex-row items-center gap-3 px-4 py-3.5 ${i < g.items.length - 1 ? 'border-b border-border-soft' : ''} ${sel ? 'bg-primary/10' : 'active:bg-surface'}`}>
+                            <View className={`w-2.5 h-2.5 rounded-full ${cur ? 'bg-emerald-500' : sel ? 'bg-primary' : 'bg-border'}`} />
+                            <Text className={`flex-1 text-[15px] ${sel ? 'font-bold text-primary' : cur ? 'font-semibold text-ink' : 'text-ink'}`}>{o.label}</Text>
+                            {cur ? (
+                              <View className="px-2.5 py-1 rounded-full bg-emerald-500/15">
+                                <Text className="text-xs font-bold text-emerald-500">{t.currentPeriod}</Text>
+                              </View>
+                            ) : null}
+                            {sel ? <Check size={18} color={c.primary} /> : null}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          </View>
+        </RNModal>
 
     </>
   );
@@ -1538,6 +1608,15 @@ export function PayrollScreen({
               ) : null}
             </View>
 
+            {needsPayAmount ? (
+              <View className="mb-4">
+                <Text className="text-sm font-semibold text-ink mb-2">{t.amountLabel}</Text>
+                <TextInput value={formatMoneyInput(payAmount)} onChangeText={v => setPayAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00"
+                  placeholderTextColor={c.faint} keyboardType="decimal-pad" autoFocus
+                  className="rounded-2xl border border-primary bg-card px-4 py-3 text-ink" style={{ fontSize: 16 }} />
+              </View>
+            ) : null}
+
             {(payRow?.payments ?? []).length > 0 ? (
               <View className="mb-4">
                 <Text className="text-xs font-semibold text-faint uppercase tracking-wide mb-2">{t.alreadyPaidLabel}</Text>
@@ -1552,6 +1631,16 @@ export function PayrollScreen({
                           {pmt.paidAt ? ` · ${fmtDay(pmt.paidAt)}` : ''}
                           {componentsText(pmt.components) ? ` · ${componentsText(pmt.components)}` : ''}
                         </Text>
+                        {pmt.deducted || pmt.added ? (
+                          <Text className="text-[11px] font-semibold text-amber-600">
+                            {[
+                              pmt.deducted ? t.adjustDeducted.replace('{{amount}}', fmt(pmt.deducted)) : '',
+                              pmt.added ? t.adjustAdded.replace('{{amount}}', fmt(pmt.added)) : '',
+                              `${t.loanNetToPay} ${fmt(pmt.grossPay - (pmt.deducted ?? 0) + (pmt.added ?? 0))}`,
+                              pmt.adjustNote ?? '',
+                            ].filter(Boolean).join(' · ')}
+                          </Text>
+                        ) : null}
                       </View>
                       <Pressable onPress={() => onDeletePayment(pmt.id)} disabled={busy} hitSlop={8} className="p-1.5 rounded-lg active:bg-red-500/10">
                         <Trash2 size={15} color={c.danger} />

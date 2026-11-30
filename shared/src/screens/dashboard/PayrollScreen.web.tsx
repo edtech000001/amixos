@@ -2,7 +2,7 @@
 
 import { useRef, useEffect, useState, useMemo, type ReactNode } from 'react';
 import { SkeletonList } from '../../ui/Skeleton';
-import { ChevronLeft, ChevronRight, Check, Banknote, FileText, Landmark, X, ChevronRight as Chevron, Wrench, Truck, Clock, Settings, List, LayoutGrid, History, Trash2, Pencil, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check, Banknote, FileText, Landmark, X, ChevronRight as Chevron, Wrench, Truck, Clock, Settings, List, LayoutGrid, History, Trash2, Pencil, Search, ChevronDown } from 'lucide-react';
 import { useLang } from '../../i18n';
 // Import DatePicker from its file, NOT the '../../ui' barrel: the barrel also
 // re-exports DateRangeSheet (react-native-safe-area-context), which isn't a web
@@ -36,6 +36,10 @@ export interface PayrollPaymentEntry {
   paidAt: string | null;
   /** Formula job-field counts this check paid for (label → number). */
   components?: Record<string, number> | null;
+  /** Taken out of / added to this check (migration 277). */
+  deducted?: number;
+  added?: number;
+  adjustNote?: string | null;
 }
 
 
@@ -87,6 +91,10 @@ export interface PayrollScreenProps {
   periodStartStr?: string;
   onPrevPeriod: () => void;
   onNextPeriod: () => void;
+  /** Jump list for the period picker (offset 0 = current). */
+  periodOptions?: { offset: number; label: string; group?: string }[];
+  periodOffset?: number;
+  onPickPeriod?: (offset: number) => void;
   rows: PayrollScreenRow[];
   /** Pay components (overtime / driver pay). Rendered under the frequency
    *  settings for managers; onConfigChange persists the whole object. */
@@ -151,6 +159,9 @@ export function PayrollScreen({
   periodStartStr,
   onPrevPeriod,
   onNextPeriod,
+  periodOptions,
+  periodOffset,
+  onPickPeriod,
   rows,
   config,
   onConfigChange,
@@ -180,6 +191,13 @@ export function PayrollScreen({
 
   // Settings modal — edits a DRAFT; nothing persists until Save.
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [periodPickOpen, setPeriodPickOpen] = useState(false);
+  // Picker sections: periods grouped by the month they end in, newest first.
+  const periodGroups = (periodOptions ?? []).reduce<{ group: string; items: NonNullable<typeof periodOptions> }[]>((acc, o) => {
+    const g = o.group ?? '';
+    if (acc[acc.length - 1]?.group === g) acc[acc.length - 1].items.push(o); else acc.push({ group: g, items: [o] });
+    return acc;
+  }, []);
   const [draftFreq, setDraftFreq] = useState<PayrollFrequency>(frequency);
   const [draftAnchor, setDraftAnchor] = useState<string>(anchorDate ?? '');
   const [draftCustomDays, setDraftCustomDays] = useState<string>(String(customDays ?? 7));
@@ -349,9 +367,21 @@ export function PayrollScreen({
   const [method, setMethod] = useState<PayMethod>(defaultPayMethod);
   const [checkNumber, setCheckNumber] = useState('');
   const [bonus, setBonus] = useState('');
+  // Typed amount when the computed pay is $0 (salary not set, already paid…) —
+  // saves going through Record payment.
+  const [payAmount, setPayAmount] = useState('');
 
   // Worker whose hours breakdown is open (which projects the hours came from).
   const [detailRow, setDetailRow] = useState<PayrollScreenRow | null>(null);
+  // Wide screens, list view: workers left, the picked worker's breakdown right (same as iPad).
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
 
   const freqLabel: Record<PayrollFrequency, string> = {
     weekly: t.freqWeekly,
@@ -394,6 +424,8 @@ export function PayrollScreen({
     Math.max(0, Math.round((r.pay + bonusTotal(r) - paidTotal(r)) * 100) / 100);
   const checkHoursOf = (r: PayrollScreenRow) =>
     Math.max(0, Math.round((r.hours - paidHours(r)) * 100) / 100);
+  const needsPayAmount = !!payRow && checkBaseOf(payRow) <= 0;
+  const payBase = !payRow ? 0 : needsPayAmount ? (parseFloat(payAmount) || 0) : checkBaseOf(payRow);
   /** What's still owed across ALL workers — the number that matters most. */
   const totalPending = rows.reduce((sum, r) => sum + checkBaseOf(r), 0);
   /** Formula components still unpaid: period totals − already-recorded. */
@@ -452,6 +484,7 @@ export function PayrollScreen({
     setMethod(defaultPayMethod);
     setCheckNumber('');
     setBonus('');
+    setPayAmount('');
     setLoanDeduct('');
     setAdvance(''); setAdvanceReason(''); setAdvanceOpen(false);
     setAddAmount(''); setAddReason(''); setAddOpen(false);
@@ -472,7 +505,7 @@ export function PayrollScreen({
       method,
       method === 'check' ? checkNumber.trim() : '',
       parseFloat(bonus) || 0,
-      checkBaseOf(payRow),
+      payBase,
       checkHoursOf(payRow),
       checkComponentsOf(payRow),
       undefined,
@@ -534,7 +567,7 @@ export function PayrollScreen({
   };
   const loanFormOpen = showAddLoan || showAddPayment || !!editingEntry;
   // Live total shown big at the top of the modal: what's owed + bonus.
-  const modalTotal = payRow ? checkBaseOf(payRow) + (parseFloat(bonus) || 0) : 0;
+  const modalTotal = payBase + (parseFloat(bonus) || 0);
   const payDeducted = (parseFloat(loanDeduct) || 0) + advanceAmt;
   const netToPay = modalTotal - payDeducted + addAmt;
   // − Deduct / + Add live top-right, beside the dialog's X.
@@ -583,6 +616,91 @@ export function PayrollScreen({
       ? `${t.checkPrefix}${payment.checkNumber}`
       : methodLabel[payment.method];
 
+  // Wide windows always split (the grid/list toggle is for narrower ones).
+  const splitActive = wide;
+  // Pane: the picked worker, kept fresh across reloads; the first one by default.
+  const paneRow = splitActive ? (sortedRows.find(r => r.employeeId === detailRow?.employeeId) ?? sortedRows[0] ?? null) : null;
+
+  // Worker breakdown — the popup on narrow screens / grid view, the right pane in split.
+  const detailBody = (row: PayrollScreenRow, inPane: boolean) => (
+          <>
+            <div className="flex items-start justify-between mb-4">
+              <div>
+                <p className="text-lg font-bold text-ink">{row.name}</p>
+                <p className="text-sm text-muted">
+                  {fmt(row.pay)} · {Math.round(row.hours * 100) / 100} h
+                </p>
+                {paidTotal(row) > 0 ? (
+                  <p className={`text-xs font-semibold mt-0.5 ${isFullyPaid(row) ? 'text-emerald-600' : 'text-amber-600'}`}>
+                    {t.paidSoFarLabel}: {fmt(paidTotal(row))}{paidHours(row) > 0 ? ` · ${Math.round(paidHours(row) * 100) / 100} h` : ''}
+                  </p>
+                ) : null}
+              </div>
+              {inPane ? (canManage ? (
+                <button type="button" onClick={() => openPay(row)} disabled={busy}
+                  className={`shrink-0 px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${(row.payments?.length ?? 0) > 0 ? 'bg-card border border-border text-ink hover:bg-surface' : 'bg-primary text-white hover:opacity-90'}`}>
+                  {(row.payments?.length ?? 0) > 0
+                    ? (row.payments!.length === 1 ? paymentBadgeLabel(row.payments![0]) : fmt(paidTotal(row)))
+                    : t.markPaid}
+                </button>
+              ) : null) : (
+                <button type="button" onClick={() => setDetailRow(null)} className="p-1.5 rounded-lg hover:bg-border-soft">
+                  <X size={18} className="text-faint" />
+                </button>
+              )}
+            </div>
+
+            {/* Worked vs driven vs logged stat cards */}
+            <div className="grid grid-cols-3 gap-2 mb-4">
+              {([[Wrench, t.hoursWorked, row.breakdown?.workedHours ?? 0], [Truck, t.hoursDriven, row.breakdown?.drivenHours ?? 0], [Clock, t.hoursLogged, row.breakdown?.loggedHours ?? 0]] as const).map(([Icon, label, val], i) => (
+                <div key={i} className="rounded-2xl border border-border-soft bg-surface p-3 text-center">
+                  <Icon size={15} className="text-faint mx-auto mb-1" />
+                  <p className="text-base font-bold text-ink">{val}</p>
+                  <p className="text-[11px] text-faint">{label}</p>
+                </div>
+              ))}
+            </div>
+
+            <p className="text-sm font-bold text-muted uppercase tracking-wide mb-2">
+              {t.projectsHeading}
+              {row.breakdown?.jobs.length ? (
+                <span className="text-ink"> · {row.breakdown.jobs.length}</span>
+              ) : null}
+            </p>
+            {row.breakdown && row.breakdown.jobs.length > 0 ? (
+              <div className={`grid grid-cols-1 ${inPane ? 'xl:grid-cols-2' : 'sm:grid-cols-2'} gap-2`}>
+                {row.breakdown.jobs.map((j, i) => (
+                  <div key={j.jobId ?? i} className="flex items-center gap-3 rounded-2xl border border-border-soft px-3 py-2.5">
+                    <button
+                      type="button"
+                      disabled={!j.jobId || !onJobPress}
+                      onClick={() => { if (j.jobId && onJobPress) { if (!inPane) setDetailRow(null); onJobPress(j.jobId, row.employeeId); } }}
+                      className="flex-1 min-w-0 text-left group disabled:cursor-default"
+                    >
+                      <p className={`text-sm font-semibold text-ink truncate ${j.jobId && onJobPress ? 'group-hover:text-primary' : ''}`}>{j.title || t.untitledJob}</p>
+                      {(j.date || j.lead) && (
+                        <p className="text-[11px] text-faint truncate">
+                          {[j.date ? fmtDay(j.date) : null, j.lead].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                    </button>
+                    <div className="text-right shrink-0">
+                      {j.workedHours > 0 && (
+                        <p className="text-xs text-muted"><Wrench size={11} className="inline mr-1 text-faint" />{j.workedHours} h</p>
+                      )}
+                      {j.drivenHours > 0 && (
+                        <p className="text-xs text-muted"><Truck size={11} className="inline mr-1 text-faint" />{j.drivenHours} h</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-faint py-4 text-center">{t.noBreakdown}</p>
+            )}
+          </>
+  );
+
   return (
     <div className="px-6 lg:px-8 pt-6 pb-12">
       {/* Header */}
@@ -629,7 +747,39 @@ export function PayrollScreen({
               <ChevronLeft size={18} className="text-muted" />
             </button>
           </Tooltip>
-          <span className="text-sm font-semibold text-ink">{periodLabel}</span>
+          <div className="relative">
+            <button type="button" onClick={() => setPeriodPickOpen(o => !o)} disabled={!onPickPeriod} title={t.pickPeriod} aria-expanded={periodPickOpen}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-sm font-semibold text-ink hover:bg-border-soft">
+              {periodLabel}
+              {onPickPeriod ? <ChevronDown size={14} className="text-muted" /> : null}
+            </button>
+            {periodPickOpen ? (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setPeriodPickOpen(false)} />
+                <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 z-20 w-80 max-h-[26rem] overflow-y-auto bg-card rounded-2xl border border-border-soft shadow-xl p-2" role="listbox">
+                  {periodGroups.map(g => (
+                    <div key={g.group} className="mb-1.5 last:mb-0">
+                      <p className="text-[11px] font-semibold text-faint uppercase tracking-wide px-3 pt-2 pb-1">{g.group}</p>
+                      {g.items.map(o => {
+                        const sel = o.offset === periodOffset;
+                        const cur = o.offset === 0;
+                        return (
+                          <button key={o.offset} type="button" role="option" aria-selected={sel}
+                            onClick={() => { onPickPeriod?.(o.offset); setPeriodPickOpen(false); }}
+                            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-left transition-colors ${sel ? 'bg-primary/10 font-bold text-primary' : 'text-ink hover:bg-surface'}`}>
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${cur ? 'bg-emerald-500' : sel ? 'bg-primary' : 'bg-border'}`} />
+                            <span className={`flex-1 ${cur && !sel ? 'font-semibold' : ''}`}>{o.label}</span>
+                            {cur ? <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 text-[11px] font-bold">{t.currentPeriod}</span> : null}
+                            {sel ? <Check size={15} /> : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </div>
           <Tooltip label={t.nextPeriod}>
             <button type="button" onClick={onNextPeriod}
               className="p-2 rounded-xl hover:bg-border-soft">
@@ -673,7 +823,7 @@ export function PayrollScreen({
                 </button>
               </Tooltip>
             ) : null}
-            <div className="inline-flex gap-1 bg-border-soft p-1 rounded-lg">
+            <div className={`inline-flex gap-1 bg-border-soft p-1 rounded-lg ${splitActive ? 'hidden' : ''}`}>
               {([['list', List], ['grid', LayoutGrid]] as const).map(([v, Icon]) => (
                 <button key={v} type="button" onClick={() => changeView(v)}
                   className={`p-1.5 rounded-md transition-colors ${view === v ? 'bg-primary/15 text-primary shadow-sm' : 'text-faint hover:text-muted'}`}>
@@ -690,7 +840,7 @@ export function PayrollScreen({
           <SkeletonList rows={6} />
         ) : rows.length === 0 ? (
           <p className="text-sm text-faint text-center py-12">{t.empty}</p>
-        ) : view === 'grid' ? (
+        ) : view === 'grid' && !splitActive ? (
           <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
             {sortedRows.map(r => (
               // Whole card opens the hours breakdown; the payment buttons stop
@@ -743,10 +893,11 @@ export function PayrollScreen({
             ))}
           </div>
         ) : (
-          <div className="bg-card rounded-2xl border border-border-soft shadow-sm overflow-hidden">
+          <div className={splitActive ? 'flex gap-5 items-start' : ''}>
+          <div className={`bg-card rounded-2xl border border-border-soft shadow-sm overflow-hidden ${splitActive ? 'w-[420px] shrink-0' : ''}`}>
             {sortedRows.map((r, i) => (
               <div key={r.employeeId} onClick={() => setDetailRow(r)}
-                className={`px-5 py-3.5 flex items-center gap-4 cursor-pointer hover:bg-surface ${i < sortedRows.length - 1 ? 'border-b border-border-soft' : ''}`}>
+                className={`px-5 py-3.5 flex items-center gap-4 cursor-pointer hover:bg-surface ${i < sortedRows.length - 1 ? 'border-b border-border-soft' : ''} ${splitActive && r.employeeId === paneRow?.employeeId ? 'bg-primary/10 hover:bg-primary/10' : ''}`}>
                 <button type="button" className="flex-1 min-w-0 flex items-center gap-2 text-left group">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-ink truncate group-hover:text-primary">{r.name}</p>
@@ -795,6 +946,12 @@ export function PayrollScreen({
                 </div>
               </div>
             ))}
+          </div>
+          {splitActive && paneRow ? (
+            <div className="flex-1 min-w-0 sticky top-4 bg-card rounded-2xl border border-border-soft shadow-sm p-6 max-h-[calc(100vh-2rem)] overflow-y-auto">
+              {detailBody(paneRow, true)}
+            </div>
+          ) : null}
           </div>
         )}
       </div>
@@ -1165,6 +1322,14 @@ export function PayrollScreen({
               </div>
             </div>
 
+            {needsPayAmount ? (
+              <div className="mb-4">
+                <label className="block text-sm font-semibold text-ink mb-2">{t.amountLabel}</label>
+                <input value={formatMoneyInput(payAmount)} onChange={e => setPayAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
+                  className="w-full rounded-2xl border border-primary bg-card px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
+              </div>
+            ) : null}
+
             {(payRow.payments ?? []).length > 0 && (
               <div className="mb-4">
                 <p className="text-[11px] font-semibold text-faint uppercase tracking-wide mb-2">{t.alreadyPaidLabel}</p>
@@ -1179,6 +1344,16 @@ export function PayrollScreen({
                           {pmt.paidAt ? ` · ${fmtDay(pmt.paidAt)}` : ''}
                           {componentsText(pmt.components) ? ` · ${componentsText(pmt.components)}` : ''}
                         </p>
+                        {pmt.deducted || pmt.added ? (
+                          <p className="text-[11px] font-semibold text-amber-600">
+                            {[
+                              pmt.deducted ? t.adjustDeducted.replace('{{amount}}', fmt(pmt.deducted)) : '',
+                              pmt.added ? t.adjustAdded.replace('{{amount}}', fmt(pmt.added)) : '',
+                              `${t.loanNetToPay} ${fmt(pmt.grossPay - (pmt.deducted ?? 0) + (pmt.added ?? 0))}`,
+                              pmt.adjustNote ?? '',
+                            ].filter(Boolean).join(' · ')}
+                          </p>
+                        ) : null}
                       </div>
                       <button
                         type="button"
@@ -1380,74 +1555,10 @@ export function PayrollScreen({
       )}
 
       {/* Worker hours breakdown */}
-      {detailRow && (
+      {detailRow && !splitActive && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={() => setDetailRow(null)}>
           <div className="bg-card rounded-2xl w-full max-w-2xl p-6 max-h-[85vh] overflow-y-auto overscroll-contain" onClick={e => e.stopPropagation()}>
-            <div className="flex items-start justify-between mb-4">
-              <div>
-                <p className="text-lg font-bold text-ink">{detailRow.name}</p>
-                <p className="text-sm text-muted">
-                  {fmt(detailRow.pay)} · {Math.round(detailRow.hours * 100) / 100} h
-                </p>
-                {paidTotal(detailRow) > 0 ? (
-                  <p className={`text-xs font-semibold mt-0.5 ${isFullyPaid(detailRow) ? 'text-emerald-600' : 'text-amber-600'}`}>
-                    {t.paidSoFarLabel}: {fmt(paidTotal(detailRow))}{paidHours(detailRow) > 0 ? ` · ${Math.round(paidHours(detailRow) * 100) / 100} h` : ''}
-                  </p>
-                ) : null}
-              </div>
-              <button type="button" onClick={() => setDetailRow(null)} className="p-1.5 rounded-lg hover:bg-border-soft">
-                <X size={18} className="text-faint" />
-              </button>
-            </div>
-
-            {/* Worked vs driven vs logged stat cards */}
-            <div className="grid grid-cols-3 gap-2 mb-4">
-              {([[Wrench, t.hoursWorked, detailRow.breakdown?.workedHours ?? 0], [Truck, t.hoursDriven, detailRow.breakdown?.drivenHours ?? 0], [Clock, t.hoursLogged, detailRow.breakdown?.loggedHours ?? 0]] as const).map(([Icon, label, val], i) => (
-                <div key={i} className="rounded-2xl border border-border-soft bg-surface p-3 text-center">
-                  <Icon size={15} className="text-faint mx-auto mb-1" />
-                  <p className="text-base font-bold text-ink">{val}</p>
-                  <p className="text-[11px] text-faint">{label}</p>
-                </div>
-              ))}
-            </div>
-
-            <p className="text-sm font-bold text-muted uppercase tracking-wide mb-2">
-              {t.projectsHeading}
-              {detailRow.breakdown?.jobs.length ? (
-                <span className="text-ink"> · {detailRow.breakdown.jobs.length}</span>
-              ) : null}
-            </p>
-            {detailRow.breakdown && detailRow.breakdown.jobs.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {detailRow.breakdown.jobs.map((j, i) => (
-                  <div key={j.jobId ?? i} className="flex items-center gap-3 rounded-2xl border border-border-soft px-3 py-2.5">
-                    <button
-                      type="button"
-                      disabled={!j.jobId || !onJobPress}
-                      onClick={() => { if (j.jobId && onJobPress) { setDetailRow(null); onJobPress(j.jobId, detailRow.employeeId); } }}
-                      className="flex-1 min-w-0 text-left group disabled:cursor-default"
-                    >
-                      <p className={`text-sm font-semibold text-ink truncate ${j.jobId && onJobPress ? 'group-hover:text-primary' : ''}`}>{j.title || t.untitledJob}</p>
-                      {(j.date || j.lead) && (
-                        <p className="text-[11px] text-faint truncate">
-                          {[j.date ? fmtDay(j.date) : null, j.lead].filter(Boolean).join(' · ')}
-                        </p>
-                      )}
-                    </button>
-                    <div className="text-right shrink-0">
-                      {j.workedHours > 0 && (
-                        <p className="text-xs text-muted"><Wrench size={11} className="inline mr-1 text-faint" />{j.workedHours} h</p>
-                      )}
-                      {j.drivenHours > 0 && (
-                        <p className="text-xs text-muted"><Truck size={11} className="inline mr-1 text-faint" />{j.drivenHours} h</p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-faint py-4 text-center">{t.noBreakdown}</p>
-            )}
+            {detailBody(detailRow, false)}
           </div>
         </div>
       )}

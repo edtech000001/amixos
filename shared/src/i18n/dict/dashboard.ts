@@ -3356,6 +3356,8 @@ export type DashboardDict = {
       subtitle: string;
       entry: string;
       prevPeriod: string;
+      pickPeriod: string;
+      currentPeriod: string;
       nextPeriod: string;
       freqLabel: string;
       freqWeekly: string;
@@ -6906,6 +6908,8 @@ export const dashboard: Record<Locale, DashboardDict> = {
         subtitle: 'Horas y pago por trabajador',
         entry: 'Nómina',
         prevPeriod: 'Período anterior',
+        pickPeriod: 'Elegir período de pago',
+        currentPeriod: 'Actual',
         nextPeriod: 'Período siguiente',
         freqLabel: 'Frecuencia',
         freqWeekly: 'Semanal',
@@ -10487,6 +10491,8 @@ export const dashboard: Record<Locale, DashboardDict> = {
         subtitle: 'Hours and pay per worker',
         entry: 'Payroll',
         prevPeriod: 'Previous period',
+        pickPeriod: 'Choose pay period',
+        currentPeriod: 'Current',
         nextPeriod: 'Next period',
         freqLabel: 'Frequency',
         freqWeekly: 'Weekly',

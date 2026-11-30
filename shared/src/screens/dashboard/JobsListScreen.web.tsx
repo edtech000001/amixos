@@ -150,6 +150,8 @@ const GROUP_ICON: Record<JobGroupKey, typeof List> = {
 };
 
 export interface JobsListScreenProps {
+  /** Row open in the web split view's right pane (highlighted). */
+  activeId?: string | null;
   /** Opens the filtered-set summary — or, given jobIds, the summary of exactly
    *  those (select-mode picks). Resolves null when the tab selection
    *  can't be aggregated server-side (see jobSummaryFilterParams). Omit to
@@ -316,6 +318,7 @@ export function JobsListScreen({
   stale = false,
   cachedAt = null,
   onRequestSummary,
+  activeId,
 }: JobsListScreenProps) {
   const { t: full, locale } = useLang();
   const t = full.dashboard.jobs;
@@ -874,7 +877,7 @@ export function JobsListScreen({
   }, [sections, alertThresholds, t, full]);
 
   return (
-    <div className={`p-6 lg:p-8 ${selectMode ? 'pb-72 lg:pb-72' : 'pb-24 lg:pb-24'}`}>
+    <div className={`p-6 c-lg:p-8 ${selectMode ? 'pb-72 c-lg:pb-72' : 'pb-24 c-lg:pb-24'}`}>
       {/* Header */}
       <div className="flex items-start justify-between mb-5">
         <div>
@@ -1155,6 +1158,8 @@ export function JobsListScreen({
                 } ${
                   picked
                     ? 'bg-primary/5 border-primary ring-1 ring-primary'
+                    : activeId === job.id
+                    ? 'bg-primary/10 border-primary ring-2 ring-primary'
                     : overdue
                     ? 'bg-red-500/10 border-red-200 border-l-4 border-l-red-500'
                     : alertStyle
@@ -1199,7 +1204,7 @@ export function JobsListScreen({
                         </span>
                       ) : null}
                       {/* Status pill inline when the dedicated column is hidden */}
-                      <div className="md:hidden mt-1.5">
+                      <div className="c-md:hidden mt-1.5">
                         <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${pill}`}>{statusLabel}</span>
                       </div>
                     </div>
@@ -1208,7 +1213,7 @@ export function JobsListScreen({
                        line up row-to-row; priority/expired sit to the right of
                        the pill and the alert chip below, so neither can shift
                        the pill's position. */}
-                    <div className="hidden md:flex w-36 shrink-0 flex-col items-start gap-1">
+                    <div className="hidden c-md:flex w-36 shrink-0 flex-col items-start gap-1">
                       <span className="flex items-center gap-1.5">
                         <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${pill}`}>{statusLabel}</span>
                         {!isProposal && job.priority !== 'normal' ? (
@@ -1224,7 +1229,7 @@ export function JobsListScreen({
                     </div>
 
                     {/* Date / duration */}
-                    <div className="hidden lg:flex w-40 shrink-0 flex-col gap-0.5">
+                    <div className="hidden c-lg:flex w-40 shrink-0 flex-col gap-0.5">
                       {isProposal && job.issueDate ? (
                         <span className="flex items-center gap-1 text-xs text-faint">
                           <Calendar size={12} />
@@ -1260,7 +1265,7 @@ export function JobsListScreen({
                     {/* Lead + location — ONE stacked column (rows are already
                        two lines tall), so both stay visible without starving
                        the job title at laptop widths. */}
-                    <div className="hidden xl:flex w-44 shrink-0 flex-col gap-0.5 min-w-0">
+                    <div className="hidden c-xl:flex w-44 shrink-0 flex-col gap-0.5 min-w-0">
                       {job.leadName || job.workerNames.length > 0 ? (
                         <span className="flex items-center gap-1 text-xs text-muted font-medium min-w-0">
                           <Users size={12} className="shrink-0" />
@@ -1284,7 +1289,7 @@ export function JobsListScreen({
 
                     {/* Hours recorded on the job (mobile shows this bottom-right
                         of the card; here it reads as its own column). */}
-                    <div className="hidden md:flex w-16 shrink-0 justify-end items-center gap-1">
+                    <div className="hidden c-md:flex w-16 shrink-0 justify-end items-center gap-1">
                       {job.totalHours ? (
                         <>
                           <Clock size={12} className="text-faint shrink-0" />
@@ -1295,7 +1300,7 @@ export function JobsListScreen({
 
                     {/* Amount — hidden entirely when no visible job has one */}
                     {showAmountCol ? (
-                      <div className="hidden md:block w-24 shrink-0 text-right">
+                      <div className="hidden c-md:block w-24 shrink-0 text-right">
                         {job.totalAmount > 0 ? <span className="text-xs font-bold text-ink tabular-nums">{fmt(job.totalAmount)}</span> : null}
                       </div>
                     ) : null}
@@ -1304,7 +1309,7 @@ export function JobsListScreen({
                   {/* Status action(s) inline on the right */}
                   {/* Fixed width: "Start work" vs "Mark completed" differ in length —
                      an auto-width action area shifts every column row-by-row. */}
-                  {selectMode ? null : <div className="hidden sm:flex w-44 shrink-0 justify-end">{renderActionBar(job)}</div>}
+                  {selectMode ? null : <div className="hidden c-sm:flex w-44 shrink-0 justify-end">{renderActionBar(job)}</div>}
                   {selectMode ? null : <ChevronRight size={16} className="text-faint shrink-0" />}
                 </div>
               </div>
