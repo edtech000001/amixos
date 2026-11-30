@@ -749,13 +749,13 @@ export function PayrollScreen({
           </Tooltip>
           <div className="relative">
             <button type="button" onClick={() => setPeriodPickOpen(o => !o)} disabled={!onPickPeriod} title={t.pickPeriod} aria-expanded={periodPickOpen}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-sm font-semibold text-ink hover:bg-border-soft">
+              className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-sm font-semibold text-ink hover:bg-border-soft ${periodPickOpen ? 'relative z-20 bg-card ring-2 ring-primary' : ''}`}>
               {periodLabel}
               {onPickPeriod ? <ChevronDown size={14} className="text-muted" /> : null}
             </button>
             {periodPickOpen ? (
               <>
-                <div className="fixed inset-0 z-10" onClick={() => setPeriodPickOpen(false)} />
+                <div className="fixed inset-0 z-10 bg-black/30" onClick={() => setPeriodPickOpen(false)} />
                 <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 z-20 w-80 max-h-[26rem] overflow-y-auto bg-card rounded-2xl border border-border-soft shadow-xl p-2" role="listbox">
                   {periodGroups.map(g => (
                     <div key={g.group} className="mb-1.5 last:mb-0">

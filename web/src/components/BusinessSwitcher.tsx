@@ -170,7 +170,7 @@ export function BusinessSwitcher() {
         <div
           aria-hidden
           onMouseDown={() => setOpen(false)}
-          className="fixed inset-0 bg-black/40 backdrop-blur-[2px]"
+          className="fixed inset-0 bg-black/40"
           style={{ zIndex: 9998 }}
         />
         <div
