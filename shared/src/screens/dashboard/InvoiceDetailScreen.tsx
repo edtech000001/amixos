@@ -364,7 +364,11 @@ export function InvoiceDetailScreen({
   // for overdue, "sent Nd ago" for still-open sent invoices.
   const dateNote = invoice.status === 'overdue' && daysOverdue(invoice.dueDate) > 0
     ? tInv.overdueAgo.replace('{{n}}', String(daysOverdue(invoice.dueDate)))
-    : invoice.status === 'sent' && invoice.sentAt
+    : null;
+  // Own "Date sent" row whenever the invoice has gone out; "sent Nd ago" rides
+  // on it while the invoice is still open.
+  const showSent = !!invoice.sentAt && invoice.status !== 'draft';
+  const sentNote = invoice.status === 'sent' && invoice.sentAt
     ? (daysSince(invoice.sentAt) === 0 ? tInv.sentToday : tInv.sentAgo.replace('{{n}}', String(daysSince(invoice.sentAt))))
     : null;
   const paidSoFar = payments.reduce((sum, p) => sum + p.amount, 0);
@@ -538,6 +542,20 @@ export function InvoiceDetailScreen({
             <Text className="text-sm font-semibold text-ink">{formatDate(invoice.issueDate)}</Text>
           </View>
         </View>
+        {showSent ? (
+          <View className="flex-row items-center gap-3 mt-3 pt-3 border-t border-border-soft">
+            <View className="w-10 h-10 rounded-xl bg-emerald-500/10 items-center justify-center">
+              <Send size={18} className="text-emerald-500" />
+            </View>
+            <View>
+              <Text className="text-xs text-faint font-medium">{tInv.markSentDateLabel}</Text>
+              <Text className="text-sm font-semibold text-ink">
+                {formatDate(invoice.sentAt!)}
+                {sentNote ? <Text className="text-xs font-medium text-muted">{`  ·  ${sentNote}`}</Text> : null}
+              </Text>
+            </View>
+          </View>
+        ) : null}
         <View className="flex-row items-center gap-3 mt-3 pt-3 border-t border-border-soft">
           <View className="w-10 h-10 rounded-xl bg-amber-500/10 items-center justify-center">
             <FileText size={18} className="text-amber-500" />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { customEmail, fetchEmailTemplates } from '@amixos/shared/lib/emailTemplates';
 import { pdfMargins } from '@/lib/pdfMargins';
 import { WebView } from 'react-native-webview';
 import { confirm as confirmDialog } from '@amixos/shared/ui/confirmBus';
@@ -1090,7 +1091,15 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
     })();
   }, [id, business, locale]);
 
-  const updateStatus = async (status: 'sent' | 'paid' | 'draft' | 'total_loss') => {
+  // "Mark as sent" from a draft asks for the date it actually went out
+  // (default: the date it had before a "Mark as unsent", else today).
+  const [markSentDate, setMarkSentDate] = useState<string | null>(null);
+  const localDay = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const onScreenStatus = (status: 'sent' | 'paid' | 'draft' | 'total_loss') => {
+    if (status === 'sent' && invoice?.status === 'draft') { setMarkSentDate(invoice.sentAt ? localDay(invoice.sentAt) : todayLocalISO()); return; }
+    void updateStatus(status);
+  };
+  const updateStatus = async (status: 'sent' | 'paid' | 'draft' | 'total_loss', sentOn?: string) => {
     // Write-off (→ total_loss) and reinstate (total_loss → sent) are a
     // deletion-class action, gated on deleteInvoice; ordinary sent/paid/draft
     // transitions need editInvoice. The shared screen renders these buttons by
@@ -1107,8 +1116,12 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
     setUpdating(true);
     const update: any = { status };
     if (status === 'paid') update.paid_at = new Date().toISOString();
-    if (status === 'sent') update.sent_at = new Date().toISOString();
-    if (status === 'draft') update.sent_at = null; // undo "mark as sent"
+    // A picked past date (Mark as sent dialog) is stored at local noon so it
+    // never slips a day across timezones; otherwise "now".
+    const sentIso = sentOn && sentOn < todayLocalISO() ? new Date(`${sentOn}T12:00:00`).toISOString() : new Date().toISOString();
+    if (status === 'sent') update.sent_at = sentIso;
+    // "Mark as unsent" keeps sent_at (only read while status is 'sent'), so
+    // re-marking after a misclick starts from the original date.
     await supabase.from('invoices').update(update).eq('id', id);
     if (status === 'paid') haptics.success();
     if (business) {
@@ -1116,7 +1129,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
         invoice_number: invoice?.invoiceNumber,
       });
     }
-    setInvoice(prev => (prev ? { ...prev, status } : prev));
+    setInvoice(prev => (prev ? { ...prev, status, ...(status === 'sent' ? { sentAt: sentIso } : {}) } : prev));
     setUpdating(false);
   };
 
@@ -1315,11 +1328,17 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
     // Business's custom templates (Ajustes → Facturas → Email) win; blank
     // falls back to the localized default. {{tokens}} substituted here.
     const cl = invoice.clients[0];
+    const reminderOverdue = !!invoice?.dueDate && invoice.dueDate < todayLocalISO();
+    // Custom wording from Ajustes → Correos (blank = the defaults below).
+    const custom = opts?.reminder
+      ? customEmail(reminderOverdue ? 'reminder_overdue' : 'reminder', business ? await fetchEmailTemplates(supabase, business.id) : {})
+      : customEmail('invoice', {}, business);
     const { subject, body } = renderInvoiceEmail({
-      subjectTemplate: opts?.reminder ? null : business?.invoice_email_subject,
-      bodyTemplate: opts?.reminder ? null : business?.invoice_email_body,
-      defaultSubject: opts?.reminder ? tInv.reminders.emailSubject : tInv.emailSubject,
-      defaultBody: opts?.reminder ? tInv.reminders.emailBody : tInv.emailBody,
+      subjectTemplate: custom.subject,
+      bodyTemplate: custom.body,
+      // Past the due date → the "past due" reminder wording.
+      defaultSubject: opts?.reminder ? (reminderOverdue ? tInv.reminders.emailSubjectOverdue : tInv.reminders.emailSubject) : tInv.emailSubject,
+      defaultBody: opts?.reminder ? (reminderOverdue ? tInv.reminders.emailBodyOverdue : tInv.reminders.emailBody) : tInv.emailBody,
       vars: {
         number: invoice.invoiceNumber,
         link: includeLink ? url : '',
@@ -1455,7 +1474,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
         canWriteOff={canDelete}
         updating={updating}
         onBack={embedded ? undefined : goBack}
-        onUpdateStatus={updateStatus}
+        onUpdateStatus={onScreenStatus}
         onPrint={invoice ? exportPdf : undefined}
         onViewInvoice={invoice ? () => void viewInvoice() : undefined}
         onShareLink={invoice ? shareLink : undefined}
@@ -1964,6 +1983,28 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
       </RNModal>
 
       {/* Read-only price list resolved for THIS client (tier > state > base). */}
+      {/* Mark as sent — pick the date it actually went out. */}
+      <RNModal visible={markSentDate !== null} transparent animationType="fade" onRequestClose={() => setMarkSentDate(null)}>
+        <View className="flex-1 justify-end">
+          <Pressable onPress={() => setMarkSentDate(null)} style={SHEET_BACKDROP} />
+          <View className="bg-card rounded-t-3xl pt-3 pb-10 px-5 gap-4" style={sheetSides}>
+            <View className="items-center"><View className="w-10 h-1 bg-border rounded-full" /></View>
+            <View className="flex-row items-center justify-between">
+              <Text className="text-xl font-bold text-ink">{tInv.markSent}</Text>
+              <Pressable onPress={() => setMarkSentDate(null)} hitSlop={10} className="p-1 -mr-1 active:opacity-60">
+                <X size={24} color={c.faint} />
+              </Pressable>
+            </View>
+            <Text className="text-sm text-muted">{tInv.markSentDateHint}</Text>
+            <DatePicker label={tInv.markSentDateLabel} value={markSentDate ?? ''} onChange={setMarkSentDate} max={todayLocalISO()} />
+            <Pressable onPress={() => { const d = markSentDate || todayLocalISO(); setMarkSentDate(null); void updateStatus('sent', d); }}
+              className="bg-primary rounded-xl py-3.5 items-center active:opacity-80">
+              <Text className="text-white font-semibold text-base">{tInv.markSent}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </RNModal>
+
       <RNModal visible={pricesOpen} transparent animationType="fade" onRequestClose={() => setPricesOpen(false)}>
         <View className="flex-1 justify-end">
           <Pressable onPress={() => setPricesOpen(false)} style={SHEET_BACKDROP} />

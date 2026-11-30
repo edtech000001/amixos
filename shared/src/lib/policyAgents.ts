@@ -4,6 +4,8 @@
 // client's details in the body (mirrors the owner's long-standing manual
 // email format).
 
+import { fillTokens } from './emailTemplates';
+
 export type PolicyDocKind = 'coi' | 'workcomp' | 'both';
 
 export interface PolicyAgent {
@@ -96,12 +98,11 @@ export function buildPolicyEmail(opts: {
     opts.kind === 'coi' ? opts.t.subjectCoi
     : opts.kind === 'workcomp' ? opts.t.subjectWorkcomp
     : opts.t.subjectBoth;
-  const subject = subjectTpl.replace('{{business}}', opts.businessName);
-  const body = opts.t.body
-    .replace('{{agent}}', agentFirst)
-    .replace('{{docs}}', docs)
-    .replace('{{details}}', detailLines.join('\n\n'))
-    .replace(/\{\{business\}\}/g, opts.businessName);
+  // Every token in subject and body, all occurrences — templates are
+  // user-editable (Ajustes → Correos).
+  const vars = { agent: agentFirst, docs, details: detailLines.join('\n\n'), business: opts.businessName };
+  const subject = fillTokens(subjectTpl, vars);
+  const body = fillTokens(opts.t.body, vars);
 
   return { to: emails.join(','), subject, body };
 }

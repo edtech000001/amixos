@@ -285,6 +285,9 @@ export type DashboardDict = {
     dueShort: string;
     markSent: string;
     undoSent: string;
+    /** "Mark as sent" dialog: pick the date it actually went out. */
+    markSentDateLabel: string;
+    markSentDateHint: string;
     /** Opens the generated invoice (as the client sees it / the PDF). */
     previewBtn: string;
     markPaid: string;
@@ -329,6 +332,9 @@ export type DashboardDict = {
       sendBtn: string;
       emailSubject: string;
       emailBody: string;
+      /** Used instead once the due date has passed. */
+      emailSubjectOverdue: string;
+      emailBodyOverdue: string;
       methodLabel: string;
       dateLabel: string;
       noteLabel: string;
@@ -1721,6 +1727,13 @@ export type DashboardDict = {
   settings: {
     title: string;
     /** Personal display preferences (split view). */
+    /** Ajustes → Correos: custom subject/body for every email the app writes. */
+    emails: {
+      title: string; subtitle: string;
+      kinds: Record<'invoice' | 'reminder' | 'reminder_overdue' | 'proposal' | 'price_sheet' | 'policy', { name: string; hint: string }>;
+      subjectLabel: string; bodyLabel: string; varsHint: string; policySubjectHint: string;
+      custom: string; standard: string; reset: string; save: string; saved: string; saveError: string;
+    };
     display: { heading: string; splitView: string; splitViewHint: string; expand: string; backToSplit: string; fullPage: string };
     importHub: {
       subtitle: string;
@@ -1784,6 +1797,7 @@ export type DashboardDict = {
       tienda: string;
       navegacion: string;
       ubicaciones: string;
+      correos: string;
     };
     priceSheet: {
       title: string;
@@ -3962,6 +3976,8 @@ export const dashboard: Record<Locale, DashboardDict> = {
       dueShort: 'Vence {{date}}',
       markSent: 'Marcar enviada',
       undoSent: 'Marcar como no enviada',
+      markSentDateLabel: 'Fecha de envío',
+      markSentDateHint: '¿Cuándo le enviaste esta factura al cliente?',
       previewBtn: 'Ver factura',
       markPaid: 'Marcar pagada',
       markTotalLoss: 'Marcar pérdida total',
@@ -4003,6 +4019,8 @@ export const dashboard: Record<Locale, DashboardDict> = {
         sendBtn: 'Enviar recordatorio por correo',
         emailSubject: 'Recordatorio: factura {{numero}}',
         emailBody: 'Hola {{nombre}},\n\nLe recordamos que la factura {{numero}} por {{total}} vence el {{vencimiento}}.\n\nPuede verla aquí: {{enlace}}\n\nGracias,\n{{negocio}}',
+        emailSubjectOverdue: 'Factura vencida: {{numero}}',
+        emailBodyOverdue: 'Hola {{nombre}},\n\nLe recordamos que la factura {{numero}} por {{total}} venció el {{vencimiento}} y aún está pendiente de pago.\n\nPuede verla aquí: {{enlace}}\n\nSi ya realizó el pago, por favor ignore este mensaje.\n\nGracias,\n{{negocio}}',
         methodLabel: '¿Cómo le recordaste?',
         dateLabel: 'Fecha',
         noteLabel: 'Nota (opcional)',
@@ -5345,6 +5363,28 @@ export const dashboard: Record<Locale, DashboardDict> = {
     },
     settings: {
       title: 'Ajustes',
+      emails: {
+        title: 'Correos',
+        subtitle: 'Personaliza los correos que Amixos escribe por ti. Déjalos vacíos para usar el mensaje estándar.',
+        kinds: {
+          invoice: { name: 'Factura', hint: 'Al enviar una factura o enviarla de nuevo.' },
+          reminder: { name: 'Recordatorio de pago', hint: '"Enviar recordatorio" antes de la fecha de vencimiento.' },
+          reminder_overdue: { name: 'Recordatorio de pago vencido', hint: '"Enviar recordatorio" después de la fecha de vencimiento.' },
+          proposal: { name: 'Cotización / propuesta', hint: 'Al enviar una cotización. {{vencimiento}} es la fecha en que expira.' },
+          price_sheet: { name: 'Lista de precios', hint: 'Al enviar una lista de precios a un cliente.' },
+          policy: { name: 'Solicitud de póliza', hint: 'Al pedirle a tu agente el COI o el workers comp de un cliente.' },
+        },
+        subjectLabel: 'Asunto',
+        bodyLabel: 'Mensaje',
+        varsHint: 'Toca una variable para insertarla donde está el cursor.',
+        policySubjectHint: 'Un solo asunto para COI, workers comp o ambos — usa {{docs}} para indicar cuál.',
+        custom: 'Personalizado',
+        standard: 'Estándar',
+        reset: 'Usar el estándar',
+        save: 'Guardar',
+        saved: 'Guardado',
+        saveError: 'No se pudo guardar. Intenta de nuevo.',
+      },
       display: { heading: 'Pantalla', splitView: 'Vista dividida', splitViewHint: 'En pantallas anchas, muestra la lista junto al elemento abierto.', expand: 'Abrir en pantalla completa', backToSplit: 'Volver a vista dividida', fullPage: 'Página completa' },
       importHub: {
         subtitle: 'Migra la información de tu negocio desde otra app o archivos CSV.',
@@ -5407,6 +5447,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
         actividad: 'Actividad',
         tienda: 'Tienda de módulos',
         navegacion: 'Navegación',
+        correos: 'Correos',
         ubicaciones: 'Ubicaciones',
       },
       priceSheet: {
@@ -5529,7 +5570,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
         searchClientPlaceholder: 'Buscar cliente por nombre o empresa…',
         noClientMatches: 'Sin resultados.',
         emailBtn: 'Enviar por correo',
-        viewBtn: 'Ver en pantalla',
+        viewBtn: 'Ver hoja',
         emailPickTitle: '¿A quién se lo enviamos?',
         emailSubject: 'Lista de precios – {{business}}',
         emailDraftTitle: '¿Guardaste el PDF?',
@@ -7576,6 +7617,8 @@ export const dashboard: Record<Locale, DashboardDict> = {
       dueShort: 'Due {{date}}',
       markSent: 'Mark sent',
       undoSent: 'Mark as unsent',
+      markSentDateLabel: 'Date sent',
+      markSentDateHint: 'When did you send this invoice to the client?',
       previewBtn: 'View invoice',
       markPaid: 'Mark paid',
       markTotalLoss: 'Mark as total loss',
@@ -7617,6 +7660,8 @@ export const dashboard: Record<Locale, DashboardDict> = {
         sendBtn: 'Send reminder email',
         emailSubject: 'Reminder: invoice {{number}}',
         emailBody: 'Hi {{first_name}},\n\nThis is a friendly reminder that invoice {{number}} for {{total}} is due {{due_date}}.\n\nYou can view it here: {{link}}\n\nThank you,\n{{business}}',
+        emailSubjectOverdue: 'Past due: invoice {{number}}',
+        emailBodyOverdue: 'Hi {{first_name}},\n\nThis is a friendly reminder that invoice {{number}} for {{total}} was due {{due_date}} and is now past due.\n\nYou can view it here: {{link}}\n\nIf you have already sent payment, please disregard this message.\n\nThank you,\n{{business}}',
         methodLabel: 'How did you remind them?',
         dateLabel: 'Date',
         noteLabel: 'Note (optional)',
@@ -8956,6 +9001,28 @@ export const dashboard: Record<Locale, DashboardDict> = {
     },
     settings: {
       title: 'Settings',
+      emails: {
+        title: 'Emails',
+        subtitle: 'Customize the emails Amixos writes for you. Leave them empty to use the standard message.',
+        kinds: {
+          invoice: { name: 'Invoice', hint: 'When you send an invoice or email it again.' },
+          reminder: { name: 'Payment reminder', hint: '"Send reminder email" before the due date.' },
+          reminder_overdue: { name: 'Past-due reminder', hint: '"Send reminder email" after the due date.' },
+          proposal: { name: 'Estimate / proposal', hint: 'When you send an estimate. {{due_date}} is the date it expires.' },
+          price_sheet: { name: 'Price sheet', hint: 'When you email a price sheet to a client.' },
+          policy: { name: 'Insurance policy request', hint: "When you ask your agent for a client's COI or workers comp." },
+        },
+        subjectLabel: 'Subject',
+        bodyLabel: 'Message',
+        varsHint: 'Tap a variable to insert it at the cursor.',
+        policySubjectHint: 'One subject for COI, workers comp or both — use {{docs}} to say which.',
+        custom: 'Custom',
+        standard: 'Standard',
+        reset: 'Use standard',
+        save: 'Save',
+        saved: 'Saved',
+        saveError: "Couldn't save. Try again.",
+      },
       display: { heading: 'Display', splitView: 'Split view', splitViewHint: 'On wide screens, show the list beside the open item.', expand: 'Open full page', backToSplit: 'Back to split view', fullPage: 'Full page' },
       importHub: {
         subtitle: "Migrate your business data from another app or CSV files.",
@@ -9018,6 +9085,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
         actividad: 'Activity',
         tienda: 'Module Store',
         navegacion: 'Navigation',
+        correos: 'Emails',
         ubicaciones: 'Locations',
       },
       priceSheet: {
@@ -9140,7 +9208,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
         searchClientPlaceholder: 'Search client by name or company…',
         noClientMatches: 'No matches.',
         emailBtn: 'Email to client',
-        viewBtn: 'View on screen',
+        viewBtn: 'View sheet',
         emailPickTitle: 'Who should receive this?',
         emailSubject: 'Price sheet – {{business}}',
         emailDraftTitle: 'Saved the PDF?',

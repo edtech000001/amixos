@@ -983,9 +983,6 @@ export function FacturasSection() {
         invoice_start_number: startNum,
         invoice_tax_rate: safeTax,
         invoice_qty_field: qtyField || null,
-        invoice_email_subject: emailSubject.trim() || null,
-        invoice_email_body: emailBody.trim() || null,
-        invoice_email_delivery: emailDelivery || 'pdf',
         invoice_notes_default: notes.trim() || null,
         invoice_field_required: required,
         invoice_field_order: resolvedOrder,
@@ -1025,9 +1022,6 @@ export function FacturasSection() {
       startNumber !== dbStartNumber ||
       taxRate !== dbTaxRate ||
       qtyField !== dbQtyField ||
-      emailSubject !== dbEmailSubject ||
-      emailBody !== dbEmailBody ||
-      emailDelivery !== dbEmailDelivery ||
       !sameFieldMap(dbRequired, required) ||
       JSON.stringify(dbOrder) !== JSON.stringify(localOrder) ||
       JSON.stringify(dbLayout) !== JSON.stringify(localLayout) ||
@@ -1169,67 +1163,8 @@ export function FacturasSection() {
         <ChevronRight size={18} color={c.faint} />
       </Pressable>
 
-      {/* Email al enviar factura — its OWN card: these fields customize the
-         send email, not the invoice document (that's the card above). */}
-      <View className="bg-card rounded-2xl border border-border-soft p-5 gap-4">
-        <SectionHeader
-          icon={<Send size={18} color={c.primary} />}
-          title={t.invoices.emailHeading}
-          subtitle={t.invoices.emailSubtitle}
-        />
-        <Select
-          label={t.invoices.emailDeliveryLabel}
-          value={emailDelivery}
-          onValueChange={setEmailDelivery}
-          options={[
-            { value: 'pdf', label: t.invoices.emailDeliveryPdf },
-            { value: 'link', label: t.invoices.emailDeliveryLink },
-            { value: 'both', label: t.invoices.emailDeliveryBoth },
-          ]}
-        />
-        <Text className="text-xs text-faint -mt-2">{t.invoices.emailDeliveryHint}</Text>
-        <View>
-          <Input
-            label={t.invoices.emailSubjectLabel}
-            value={emailSubject}
-            onChangeText={setEmailSubject}
-            onSelectionChange={e => { emailSelRef.current.subject = { s: e.nativeEvent.selection.start, e: e.nativeEvent.selection.end }; }}
-            placeholder={full.dashboard.invoices.emailSubject}
-          />
-          {emailTokenChips('subject')}
-        </View>
-        <View>
-          <Text className="text-sm font-semibold text-ink mb-1.5">{t.invoices.emailBodyLabel}</Text>
-          <View className="rounded-2xl border border-border bg-card px-4 py-1">
-            <TextInput
-              multiline
-              placeholder={full.dashboard.invoices.emailBody}
-              placeholderTextColor={c.faint}
-              value={emailBody}
-              onChangeText={setEmailBody}
-              onSelectionChange={e => { emailSelRef.current.body = { s: e.nativeEvent.selection.start, e: e.nativeEvent.selection.end }; }}
-              className="text-ink py-2"
-              style={[{ fontSize: 16 }, { textAlignVertical: 'top', minHeight: 90 }]}
-            />
-          </View>
-          {emailTokenChips('body')}
-          <Text className="text-xs text-faint mt-1.5">{t.invoices.emailVarsHint}</Text>
-          {/* Warn on a link/message mismatch (either direction). Colors are
-              inline (not `warning` utility classes) so they render even before
-              Metro compiles a first-use class. */}
-          {(() => {
-            const hasLink = /\{\{(link|enlace)\}\}/.test(emailBody.trim() || full.dashboard.invoices.emailBody);
-            const includeLink = emailDelivery === 'link' || emailDelivery === 'both';
-            const msg = includeLink && !hasLink ? t.invoices.emailLinkMissingWarning
-              : !includeLink && hasLink ? t.invoices.emailLinkUnusedWarning : null;
-            return msg ? (
-              <View className="rounded-xl px-3 py-2.5 mt-2 bg-card" style={{ borderWidth: 1, borderColor: c.warning }}>
-                <Text className="text-xs leading-4" style={{ color: c.warning }}>{msg}</Text>
-              </View>
-            ) : null;
-          })()}
-        </View>
-      </View>
+      {/* The send-invoice email moved to Ajustes → Correos
+         (EmailTemplatesSection), with the other emails. */}
 
       {/* Unified fields list: standard (required toggle) + custom
          (edit/delete), reorderable. Same UX as Trabajos. */}

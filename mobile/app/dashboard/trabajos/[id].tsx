@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { customEmail, fetchEmailTemplates } from '@amixos/shared/lib/emailTemplates';
 import { pdfMargins } from '@/lib/pdfMargins';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { useDataChanged } from '@/lib/dataChanged';
@@ -828,9 +829,11 @@ export function JobDetail({ embeddedId, onClose, onOpen, onChanged, onEdit }: {
     }
     const webUrl = WEB_APP_URL;
     const url = `${webUrl}/propuesta/${token}`;
+    const proposalTpl = customEmail('proposal', business ? await fetchEmailTemplates(supabase, business.id) : {});
     const { subject, body } = renderInvoiceEmail({
-      subjectTemplate: null,
-      bodyTemplate: null,
+      // Custom wording from Ajustes → Correos (blank = the defaults).
+      subjectTemplate: proposalTpl.subject,
+      bodyTemplate: proposalTpl.body,
       defaultSubject: td.emailSubject,
       defaultBody: td.emailBody,
       vars: {

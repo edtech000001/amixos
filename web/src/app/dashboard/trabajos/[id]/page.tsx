@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { customEmail, fetchEmailTemplates } from '@amixos/shared/lib/emailTemplates';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { useDataChanged } from '@/lib/dataChanged';
 import { useEffect, useMemo, useState, useRef } from 'react';
@@ -804,9 +805,11 @@ export default function TrabajoDetailPage({ params }: { params: { id: string } }
       setJob(prev => prev ? { ...prev, share_token: token } : prev);
     }
     const url = `${window.location.origin}/propuesta/${token}`;
+    const proposalTpl = customEmail('proposal', business ? await fetchEmailTemplates(supabase, business.id) : {});
     const { subject, body } = renderInvoiceEmail({
-      subjectTemplate: null,
-      bodyTemplate: null,
+      // Custom wording from Ajustes → Correos (blank = the defaults).
+      subjectTemplate: proposalTpl.subject,
+      bodyTemplate: proposalTpl.body,
       defaultSubject: td.emailSubject,
       defaultBody: td.emailBody,
       vars: {

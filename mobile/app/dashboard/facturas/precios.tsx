@@ -6,6 +6,9 @@
 // counterpart of the web /precios/generar page: pick a client (uses their
 // state + client prices) or a state, then share.
 
+import { customEmail, fetchEmailTemplates, fillTokens } from '@amixos/shared/lib/emailTemplates';
+import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
+import { trySendViaGmail, fetchGmailSender } from '@amixos/shared/lib/gmailSend';
 import { pdfMargins } from '@/lib/pdfMargins';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, ScrollView, Modal as RNModal, ActivityIndicator, Platform, KeyboardAvoidingView, TextInput, Alert } from 'react-native';
@@ -13,7 +16,7 @@ import { haptics } from '@amixos/shared/lib/haptics';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronDown, ChevronLeft, ChevronUp, Printer, Sliders, X, GripVertical, Eye, EyeOff, Mail, Search, Building2 } from 'lucide-react-native';
+import { ChevronDown, ChevronLeft, ChevronUp, Printer, Sliders, X, GripVertical, Eye, EyeOff, Mail, Search, Building2, Share2, FileOutput } from 'lucide-react-native';
 import Sortable from 'react-native-sortables';
 import * as Print from 'expo-print';
 import { WebView } from 'react-native-webview';
@@ -87,7 +90,8 @@ export default function FacturasPreciosPage() {
   // ── Generate PDF sheet ──────────────────────────────────────────────────────
   const [genOpen, setGenOpen] = useState(false);
   // On-screen preview of the generated sheet (no PDF / print / email).
-  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  // Local PDF file shown in the in-app viewer (iOS) — the same file Print / Email produce.
+  const [previewPdf, setPreviewPdf] = useState<string | null>(null);
   const [mode, setMode] = useState<'client' | 'state'>('client');
   const [clientId, setClientId] = useState('');
   const [stateCode, setStateCode] = useState('');
@@ -330,24 +334,28 @@ export default function FacturasPreciosPage() {
    *  Close it first and wait out the fade before presenting anything. */
   const closeSheetsThenWait = async () => {
     setGenOpen(false);
-    setPreviewHtml(null);
+    setPreviewPdf(null);
     setEmailPickOpen(false);
     await new Promise((r) => setTimeout(r, 450));
   };
 
-  /** Same document as the PDF, just shown — for checking a state's (or a
-   *  client's) prices without printing or sending anything. */
+  /** The actual PDF (same file Print / Email produce), shown in-app on iOS
+   *  like an invoice's View; Android's WebView can't render PDFs, so it opens
+   *  in the phone's PDF app instead. */
   const viewSheet = async () => {
-    const selClient = mode === 'client' ? (clients.find(x => x.id === clientId) ?? null) : null;
-    const html = buildHtml(selClient);
-    if (!html) return;
-    await closeSheetsThenWait(); // iOS: one RNModal at a time
-    // The HTML is built for print (no viewport) — without this the WebView
-    // lays it out at desktop width and the text comes out tiny.
-    // Print margins (@page) don't apply on screen, so give the page its own
-    // padding and a paper-like width centred on wide screens.
-    setPreviewHtml(html.replace('<head>', '<head><meta name="viewport" content="width=device-width, initial-scale=1">'
-      + '<style>body{box-sizing:border-box;max-width:860px;margin:0 auto !important;padding:24px 20px 48px !important}</style>'));
+    setBusy(true);
+    try {
+      const selClient = mode === 'client' ? (clients.find(x => x.id === clientId) ?? null) : null;
+      const uri = await renderPdf(selClient);
+      if (!uri) return;
+      await closeSheetsThenWait(); // iOS: one RNModal at a time
+      if (Platform.OS === 'ios') setPreviewPdf(uri);
+      else if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: t.sheetTitle });
+    } catch {
+      Alert.alert('', t.generateError);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const generate = async () => {
@@ -381,14 +389,31 @@ export default function FacturasPreciosPage() {
     if (!to || !business) return;
     setBusy(true);
     try {
-      const uri = await renderPdf(mode === 'client' ? target : null);
       // To (a contact may replace the client) + CC contacts — same rule as
       // invoices and proposals.
       const rcpt = await resolveClientRecipients(supabase, target.id, to);
-      const subject = t.emailSubject.replace('{{business}}', business.name ?? 'Amixos');
-      const body = t.emailBody
-        .replace('{{name}}', (target.first_name ?? '').trim() || clientName(target))
-        .replace(/\{\{business\}\}/g, business.name ?? 'Amixos');
+      // Custom wording from Ajustes → Correos (blank = the defaults).
+      const psTpl = customEmail('price_sheet', await fetchEmailTemplates(supabase, business.id));
+      const psVars = { name: (target.first_name ?? '').trim() || clientName(target), business: business.name ?? 'Amixos' };
+      const subject = fillTokens(psTpl.subject ?? t.emailSubject, psVars);
+      const body = fillTokens(psTpl.body ?? t.emailBody, psVars);
+
+      // Gmail connected → the same editable preview as invoices, sent from
+      // the user's Gmail with the PDF made on the server. Checked BEFORE
+      // closing this sheet: iOS can't show the preview over a visible RNModal.
+      const apiEnv = { apiBaseUrl: getApiBaseUrl(), getJwt };
+      const sender = await fetchGmailSender(apiEnv, business.id);
+      if (sender?.gmailSend && sender.googleEmail) {
+        await closeSheetsThenWait();
+        const forClient = mode === 'client' ? target : null;
+        const via = await trySendViaGmail(apiEnv, {
+          businessId: business.id, to: rcpt.to.length ? rcpt.to : [to], cc: rcpt.cc, subject, body,
+          attachment: { filename: t.sheetTitle.replace(/[^\w\s.-]+/g, '').trim() || 'price-sheet', html: () => buildHtml(forClient) ?? '' },
+        });
+        if (via !== 'mailapp') return;
+      }
+
+      const uri = await renderPdf(mode === 'client' ? target : null);
 
       // Lazily required, as in facturas/[id].tsx: a dev client without the
       // native module compiled in must fall back rather than crash on import.
@@ -507,8 +532,12 @@ export default function FacturasPreciosPage() {
             <Building2 size={20} color={c.muted} />
           </Pressable>
         ) : null}
-        <Pressable onPress={() => setGenOpen(true)} hitSlop={8} className="p-2 rounded-lg active:bg-border-soft" accessibilityLabel={t.generateTitle}>
-          <Printer size={20} color={c.muted} />
+        {/* Opens the generate sheet (view / print / email) — labeled, since a
+            printer icon read as "print now". */}
+        <Pressable onPress={() => setGenOpen(true)} hitSlop={8} accessibilityLabel={t.generateTitle}
+          className="flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-primary/10 active:opacity-70">
+          <FileOutput size={16} color={c.primary} />
+          <Text className="text-sm font-semibold text-primary">{t.generateBtn}</Text>
         </Pressable>
       </View>
       {/* Wide screens: the price screen splits into two panes that scroll on
@@ -678,40 +707,38 @@ export default function FacturasPreciosPage() {
                 </View>
               ) : null}
 
-              {/* Email sits ABOVE Print: sending it is the usual intent, and
-                  printing is what you do when email will not reach them. */}
               {/* Explicit muted styling rather than `disabled:opacity-50` —
                   that variant does not reliably reach a Pressable under
                   NativeWind, so a dead button looked tappable. */}
-              <Pressable onPress={() => void viewSheet()} disabled={busy}
-                className="mt-4 py-3.5 rounded-2xl border border-border bg-card items-center active:opacity-80">
-                <View className="flex-row items-center gap-2">
-                  <Eye size={16} color={c.primary} />
-                  <Text className="text-sm font-semibold text-primary">{t.viewBtn}</Text>
-                </View>
-              </Pressable>
-              <Pressable onPress={onEmailPress} disabled={busy || !emailableClients.length}
-                className={`mt-2 py-3.5 rounded-2xl border items-center ${
-                  emailableClients.length && !busy
-                    ? 'border-border bg-card active:opacity-80'
-                    : 'border-border-soft bg-card opacity-50'
-                }`}>
-                <View className="flex-row items-center gap-2">
-                  <Mail size={16} color={emailableClients.length ? c.primary : c.faint} />
-                  <Text className={`text-sm font-semibold ${emailableClients.length ? 'text-primary' : 'text-faint'}`}>
-                    {t.emailBtn}
-                  </Text>
-                </View>
-              </Pressable>
-
-              <PressableScale scaleTo={0.97} onPress={generate} disabled={busy}
-                className="mt-2 py-3.5 rounded-2xl bg-primary items-center active:opacity-90 disabled:opacity-50">
-                {busy ? <ActivityIndicator color="#fff" /> : (
+              {/* View + Print side by side; Email (the usual intent) is the
+                  main action, full width below, nearest the thumb. Explicit
+                  muted styling rather than `disabled:opacity-50` — that
+                  variant does not reliably reach a Pressable under NativeWind. */}
+              <View className="mt-4 flex-row gap-2">
+                <Pressable onPress={() => void viewSheet()} disabled={busy}
+                  className="flex-1 py-3.5 rounded-2xl border border-border bg-card items-center active:opacity-80">
                   <View className="flex-row items-center gap-2">
-                    <Printer size={16} color="#fff" />
-                    <Text className="text-sm font-semibold text-white">{t.printBtn}</Text>
+                    <Eye size={16} color={c.primary} />
+                    <Text className="text-sm font-semibold text-primary">{t.viewBtn}</Text>
                   </View>
-                )}
+                </Pressable>
+                <Pressable onPress={generate} disabled={busy}
+                  className="flex-1 py-3.5 rounded-2xl border border-border bg-card items-center active:opacity-80">
+                  {busy ? <ActivityIndicator color={c.primary} /> : (
+                    <View className="flex-row items-center gap-2">
+                      <Printer size={16} color={c.primary} />
+                      <Text className="text-sm font-semibold text-primary">{t.printBtn}</Text>
+                    </View>
+                  )}
+                </Pressable>
+              </View>
+
+              <PressableScale scaleTo={0.97} onPress={onEmailPress} disabled={busy || !emailableClients.length}
+                className={`mt-2 py-3.5 rounded-2xl items-center ${emailableClients.length && !busy ? 'bg-primary active:opacity-90' : 'bg-primary opacity-50'}`}>
+                <View className="flex-row items-center gap-2">
+                  <Mail size={16} color="#fff" />
+                  <Text className="text-sm font-semibold text-white">{t.emailBtn}</Text>
+                </View>
               </PressableScale>
               </ScrollView>
 
@@ -785,24 +812,24 @@ export default function FacturasPreciosPage() {
         onLinksChanged={loadLinks}
         businessName={nameOf}
       />
-      {/* Price sheet preview — view only. X top-LEFT (Duo side strip). */}
-      <RNModal visible={!!previewHtml} animationType="slide" onRequestClose={() => setPreviewHtml(null)}>
-        <SafeAreaView className="flex-1 bg-surface" edges={['top', 'bottom', 'left', 'right']}>
-          <View className="flex-row items-center px-3 pt-2 pb-3 border-b border-border-soft">
-            <Pressable onPress={() => setPreviewHtml(null)} hitSlop={12} className="p-2 rounded-lg active:bg-border-soft" accessibilityLabel={full.common.buttons.close}>
+      {/* Price sheet PDF viewer (iOS) — X top-LEFT (Duo side strip), share on the right. */}
+      <RNModal visible={!!previewPdf} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setPreviewPdf(null)}>
+        <View className="flex-1 bg-surface">
+          <View className="flex-row items-center px-3 pt-3 pb-3 border-b border-border-soft">
+            <Pressable onPress={() => setPreviewPdf(null)} hitSlop={12} className="p-2 rounded-lg active:bg-border-soft" accessibilityLabel={full.common.buttons.close}>
               <X size={22} color={c.ink} />
             </Pressable>
             <Text className="ml-1 flex-1 text-lg font-bold text-ink" numberOfLines={1}>{t.sheetTitle}</Text>
-            <Pressable onPress={() => void generate()} disabled={busy} hitSlop={8}
-              className="flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-primary active:opacity-80">
-              {busy ? <ActivityIndicator color="#fff" size="small" /> : <Printer size={16} color="#fff" />}
-              <Text className="text-sm font-semibold text-white">{t.printBtn}</Text>
+            <Pressable onPress={() => { if (previewPdf) void Sharing.shareAsync(previewPdf, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: t.sheetTitle }); }}
+              hitSlop={10} className="p-2 rounded-lg active:bg-border-soft" accessibilityLabel={t.printBtn}>
+              <Share2 size={20} color={c.ink} />
             </Pressable>
           </View>
-          {previewHtml ? (
-            <WebView originWhitelist={['*']} source={{ html: previewHtml }} style={{ flex: 1, backgroundColor: '#fff' }} />
+          {previewPdf ? (
+            <WebView source={{ uri: previewPdf }} originWhitelist={['*']} allowFileAccess allowingReadAccessToURL={previewPdf}
+              style={{ flex: 1, backgroundColor: c.surface }} />
           ) : null}
-        </SafeAreaView>
+        </View>
       </RNModal>
     </SafeAreaView>
   );

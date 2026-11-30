@@ -18,7 +18,7 @@ import {
   Moon,
   Sun,
   Bell,
-  type LucideIcon } from 'lucide-react-native';
+  Mail, type LucideIcon } from 'lucide-react-native';
 import Constants from 'expo-constants';
 import * as Application from 'expo-application';
 import { useLang } from '@/lib/i18n/LangProvider';
@@ -37,6 +37,7 @@ import FacturasPage from './facturas';
 import ImportarDatosPage from './importar';
 import NavegacionSettings from './navegacion';
 import ConexionesPage from './conexiones';
+import CorreosPage from './correos';
 import ActividadPage from './actividad';
 import CuentaPage from './cuenta';
 import SoportePage from './soporte';
@@ -52,6 +53,7 @@ const PANE_PAGES: Record<string, ComponentType> = {
   importar: ImportarDatosPage,
   navegacion: NavegacionSettings,
   conexiones: ConexionesPage,
+  correos: CorreosPage,
   actividad: ActividadPage,
   cuenta: CuentaPage,
   soporte: SoportePage,
@@ -148,6 +150,13 @@ export default function AjustesIndex() {
         description: t.invoices.subtitle,
         icon: FileText,
         path: '/dashboard/mas/ajustes/facturas',
+      },
+      {
+        key: 'correos',
+        label: t.tabs.correos,
+        description: t.emails.subtitle,
+        icon: Mail,
+        path: '/dashboard/mas/ajustes/correos',
       },
       {
         key: 'importar',

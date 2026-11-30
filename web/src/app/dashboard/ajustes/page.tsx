@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { EmailTemplatesSection } from '@/components/settings/EmailTemplatesSection';
 import { useSplitViewPref } from '@/components/dashboard/SplitSection';
 import { invalidateGmailSender } from '@amixos/shared/lib/gmailSend';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
@@ -154,11 +155,11 @@ function buildFieldConfig(form: {
   };
 }
 
-type Tab = 'negocio' | 'trabajos' | 'clientes' | 'empleados' | 'facturas' | 'facturatema' | 'conexiones' | 'importar' | 'cuenta' | 'soporte';
+type Tab = 'negocio' | 'trabajos' | 'clientes' | 'empleados' | 'facturas' | 'facturatema' | 'correos' | 'conexiones' | 'importar' | 'cuenta' | 'soporte';
 
 // Tabs that change business config — admin-only. The rest ('cuenta','soporte')
 // are personal and visible to every member.
-const CONFIG_TABS: Tab[] = ['negocio', 'trabajos', 'clientes', 'empleados', 'facturas', 'facturatema', 'conexiones', 'importar'];
+const CONFIG_TABS: Tab[] = ['negocio', 'trabajos', 'clientes', 'empleados', 'facturas', 'facturatema', 'correos', 'conexiones', 'importar'];
 
 const PIPELINE_STEP_KEYS = ['proposal', 'sent', 'accepted', 'scheduled', 'in_progress', 'completed', 'invoiced'] as const;
 
@@ -823,9 +824,6 @@ export default function AjustesPage() {
       invoice_notes_default: bizInvoiceNotes.trim() || null,
       invoice_tax_rate: Math.round(taxNum * 100) / 100,
       invoice_qty_field: invoiceQtyField || null,
-      invoice_email_subject: invoiceEmailSubject.trim() || null,
-      invoice_email_body: invoiceEmailBody.trim() || null,
-      invoice_email_delivery: invoiceEmailDelivery || 'pdf',
     }).eq('id', business.id);
     setInvoiceMsgIsError(!!error);
     setInvoiceMsg(error ? t.invoices.saveError : t.invoices.saveSuccess);
@@ -2258,9 +2256,6 @@ export default function AjustesPage() {
       String(business?.invoice_start_number ?? DEFAULT_INVOICE_START_NUMBER) !== invoiceStartNumber ||
       (business?.invoice_tax_rate ? String(business.invoice_tax_rate) : '') !== invoiceTaxRate ||
       (business?.invoice_qty_field ?? '') !== invoiceQtyField ||
-      (business?.invoice_email_subject ?? '') !== invoiceEmailSubject ||
-      (business?.invoice_email_body ?? '') !== invoiceEmailBody ||
-      (business?.invoice_email_delivery || 'pdf') !== invoiceEmailDelivery ||
       (business?.invoice_notes_default ?? '') !== bizInvoiceNotes,
     [business, invoiceDueDays, invoiceStartNumber, invoiceTaxRate, invoiceQtyField, invoiceEmailSubject, invoiceEmailBody, invoiceEmailDelivery, bizInvoiceNotes],
   );
@@ -2276,9 +2271,6 @@ export default function AjustesPage() {
       String(business?.invoice_start_number ?? DEFAULT_INVOICE_START_NUMBER) !== invoiceStartNumber ||
       (business?.invoice_tax_rate ? String(business.invoice_tax_rate) : '') !== invoiceTaxRate ||
       (business?.invoice_qty_field ?? '') !== invoiceQtyField ||
-      (business?.invoice_email_subject ?? '') !== invoiceEmailSubject ||
-      (business?.invoice_email_body ?? '') !== invoiceEmailBody ||
-      (business?.invoice_email_delivery || 'pdf') !== invoiceEmailDelivery ||
       (business?.invoice_notes_default ?? '') !== bizInvoiceNotes,
     [dbInvoiceTemplates, invoiceTemplates, dbInvoiceFieldRequired, invoiceFieldRequired, dbInvoiceOrder, localInvoiceOrder, dbInvoiceLayout, localInvoiceLayout, dbInvoiceHidden, invoiceHidden, business, invoiceDueDays, invoiceStartNumber, invoiceTaxRate, invoiceQtyField, invoiceEmailSubject, invoiceEmailBody, invoiceEmailDelivery, bizInvoiceNotes],
   );
@@ -3713,101 +3705,8 @@ export default function AjustesPage() {
                 <ChevronRight size={18} className="text-faint shrink-0" />
               </button>
 
-              {/* Email al enviar factura — its OWN card: these fields
-                 customize the send EMAIL, not the invoice document. Saved by
-                 the same handler as the terms card. */}
-              <div className="bg-card rounded-2xl border border-border-soft shadow-sm p-6">
-                <h2 className="text-base font-semibold text-ink mb-1">{t.invoices.emailHeading}</h2>
-                <p className="text-xs text-faint mb-4">{t.invoices.emailSubtitle}</p>
-                <div className="flex flex-col gap-4 max-w-md">
-                  <div>
-                    <label className="block text-sm font-medium text-ink mb-1.5">{t.invoices.emailDeliveryLabel}</label>
-                    <select
-                      value={invoiceEmailDelivery}
-                      onChange={e => setInvoiceEmailDelivery(e.target.value)}
-                      className="w-full rounded-2xl border border-border bg-card px-4 py-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary appearance-none"
-                    >
-                      <option value="pdf">{t.invoices.emailDeliveryPdf}</option>
-                      <option value="link">{t.invoices.emailDeliveryLink}</option>
-                      <option value="both">{t.invoices.emailDeliveryBoth}</option>
-                    </select>
-                    <p className="text-xs text-faint mt-1.5">{t.invoices.emailDeliveryHint}</p>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Input
-                      ref={invoiceEmailSubjectRef}
-                      label={t.invoices.emailSubjectLabel}
-                      value={invoiceEmailSubject}
-                      onChange={e => setInvoiceEmailSubject(e.target.value)}
-                      onSelect={e => { emailSelRef.current.subject = { s: e.currentTarget.selectionStart ?? 0, e: e.currentTarget.selectionEnd ?? 0 }; }}
-                      placeholder={full.dashboard.invoices.emailSubject}
-                    />
-                    <div className="flex flex-wrap gap-1.5">
-                      {INVOICE_EMAIL_TOKENS.map(tok => {
-                        const label = locale === 'en' ? tok.en : tok.es;
-                        return (
-                          <button
-                            key={tok.key}
-                            type="button"
-                            onMouseDown={e => e.preventDefault()}
-                            onClick={() => insertEmailToken('subject', label)}
-                            className="rounded-full bg-primary/10 text-primary hover:bg-primary/20 px-2 py-0.5 text-[11px] font-mono transition"
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-sm font-medium text-ink">{t.invoices.emailBodyLabel}</label>
-                    <textarea
-                      ref={invoiceEmailBodyRef}
-                      rows={4}
-                      placeholder={full.dashboard.invoices.emailBody}
-                      value={invoiceEmailBody}
-                      onChange={e => setInvoiceEmailBody(e.target.value)}
-                      onSelect={e => { emailSelRef.current.body = { s: e.currentTarget.selectionStart ?? 0, e: e.currentTarget.selectionEnd ?? 0 }; }}
-                      className="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary resize-y"
-                    />
-                    <div className="flex flex-wrap gap-1.5">
-                      {INVOICE_EMAIL_TOKENS.map(tok => {
-                        const label = locale === 'en' ? tok.en : tok.es;
-                        return (
-                          <button
-                            key={tok.key}
-                            type="button"
-                            onMouseDown={e => e.preventDefault()}
-                            onClick={() => insertEmailToken('body', label)}
-                            className="rounded-full bg-primary/10 text-primary hover:bg-primary/20 px-2 py-0.5 text-[11px] font-mono transition"
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <p className="text-xs text-faint">{t.invoices.emailVarsHint}</p>
-                    {/* Warn on a link/message mismatch (either direction). */}
-                    {(() => {
-                      const hasLink = /\{\{(link|enlace)\}\}/.test(invoiceEmailBody.trim() || full.dashboard.invoices.emailBody);
-                      const includeLink = invoiceEmailDelivery === 'link' || invoiceEmailDelivery === 'both';
-                      const msg = includeLink && !hasLink ? t.invoices.emailLinkMissingWarning
-                        : !includeLink && hasLink ? t.invoices.emailLinkUnusedWarning : null;
-                      return msg ? (
-                        <div className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2">
-                          <p className="text-xs text-warning">{msg}</p>
-                        </div>
-                      ) : null;
-                    })()}
-                  </div>
-                </div>
-                <div className="mt-5">
-                  <Button onClick={saveInvoiceSettings} loading={savingInvoice} disabled={!invoiceSettingsDirty}>
-                    <Save size={14} className="mr-1.5"/> {tc.buttons.saveChanges}
-                  </Button>
-                </div>
-              </div>
-
+              {/* The send-invoice email moved to Ajustes → Correos
+                 (EmailTemplatesSection), with the other emails. */}
               {/* Unified invoice-fields list: standard (required toggle) +
                  custom (edit/delete), reorderable. Same UX as Trabajos. */}
               <div className="bg-card rounded-2xl border border-border-soft shadow-sm p-6">
@@ -3937,6 +3836,13 @@ export default function AjustesPage() {
                 </Button>
               </div>
 
+            </div>
+          )}
+
+          {/* ══ CORREOS ═══════════════════════════════════════════ */}
+          {tab === 'correos' && (
+            <div className="flex flex-col gap-5">
+              <EmailTemplatesSection />
             </div>
           )}
 

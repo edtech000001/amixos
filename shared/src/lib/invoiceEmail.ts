@@ -46,6 +46,13 @@ export const INVOICE_EMAIL_TOKENS: { key: keyof InvoiceEmailVars; es: string; en
   { key: 'dueDate', es: '{{vencimiento}}', en: '{{due_date}}' },
 ];
 
+/** Stored dates are YYYY-MM-DD; emails show them US-style, MM/DD/YYYY.
+ *  Anything else passes through unchanged. */
+export function usDate(v: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim());
+  return m ? `${m[2]}/${m[3]}/${m[1]}` : v;
+}
+
 export function renderInvoiceEmail(opts: {
   /** businesses.invoice_email_subject — blank/null uses defaultSubject. */
   subjectTemplate?: string | null;
@@ -58,7 +65,7 @@ export function renderInvoiceEmail(opts: {
   const fill = (tpl: string) => {
     let out = tpl;
     (Object.keys(ALIASES) as (keyof InvoiceEmailVars)[]).forEach(key => {
-      const val = opts.vars[key] ?? '';
+      const val = usDate(opts.vars[key] ?? '');
       ALIASES[key].forEach(alias => {
         out = out.split(`{{${alias}}}`).join(val);
       });

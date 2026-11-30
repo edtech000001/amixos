@@ -9,6 +9,10 @@ export const dynamic = 'force-dynamic';
 // print-only CSS hides the app chrome). A "Customize" panel controls the accent
 // color, section order, and per-unit price label — persisted per business.
 
+import { customEmail, fetchEmailTemplates, fillTokens } from '@amixos/shared/lib/emailTemplates';
+import { buildPriceSheetHtml } from '@amixos/shared/lib/priceSheetHtml';
+import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
+import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SkeletonCard } from '@amixos/shared/ui/Skeleton';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -195,10 +199,41 @@ export default function GenerarPreciosPage() {
     // emails" — same rule as invoices and proposals.
     const rcpt = await resolveClientRecipients(supabase, target.id, to);
     const selectedClient = target;
-    const subject = t.emailSubject.replace('{{business}}', business?.name ?? 'Amixos');
-    const body = t.emailBody
-      .replace('{{name}}', (selectedClient.first_name ?? '').trim() || clientName(selectedClient))
-      .replace(/\{\{business\}\}/g, business?.name ?? 'Amixos');
+    // Custom wording from Ajustes → Correos (blank = the defaults).
+    const psTpl = customEmail('price_sheet', await fetchEmailTemplates(supabase, business!.id));
+    const psVars = { name: (selectedClient.first_name ?? '').trim() || clientName(selectedClient), business: business?.name ?? 'Amixos' };
+    const subject = fillTokens(psTpl.subject ?? t.emailSubject, psVars);
+    const body = fillTokens(psTpl.body ?? t.emailBody, psVars);
+    // Gmail connected → the same editable preview as invoices, sent from the
+    // user's Gmail with this sheet attached as a PDF (made on the server from
+    // the shared builder mobile uses). "Use my mail app" falls through below.
+    if (business) {
+      const forClient = mode === 'client' ? target : null;
+      const via = await trySendViaGmail({ apiBaseUrl: getApiBaseUrl(), getJwt }, {
+        businessId: business.id, to: rcpt.to.length ? rcpt.to : [to], cc: rcpt.cc, subject, body,
+        attachment: {
+          filename: t.sheetTitle.replace(/[^\w\s.-]+/g, '').trim() || 'price-sheet',
+          html: () => buildPriceSheetHtml({
+            items,
+            ctx: forClient ? { state: forClient.state ?? null, clientId: forClient.id } : { state: stateCode || null, clientId: null },
+            businessName: business.name,
+            logoUrl: business.logo_url,
+            businessLines,
+            // Live drafts, matching what's on screen (and mobile's PDF).
+            template: { ...template, hiddenCategories: draftHiddenCats, hiddenItemIds: draftHiddenItems },
+            invoiceTemplate: business.invoice_template ?? null,
+            labels: {
+              sheetTitle: t.sheetTitle, generatedOn: t.generatedOn, preparedFor: t.preparedFor,
+              flatWord: t.flatWord, additionalCharges: t.additionalCharges, uncategorized: t.uncategorized,
+            },
+            stateLabel: (forClient?.state ?? stateCode) ? usStateName((forClient?.state ?? stateCode) as string, locale) : t.allStatesLabel,
+            preparedFor: forClient ? clientName(forClient) : null,
+            todayStr,
+          }),
+        },
+      });
+      if (via !== 'mailapp') return;
+    }
     // Print FIRST so the user saves the PDF. The email can't be opened
     // automatically afterwards: browsers only let a page launch Outlook/Mail
     // (a mailto: link) right after a click, and the print dialog uses that

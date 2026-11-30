@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { customEmail, fetchEmailTemplates } from '@amixos/shared/lib/emailTemplates';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { buildInvoiceHtml, buildInvoiceViewModel } from '@amixos/shared/lib/invoiceTemplate';
 import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
@@ -732,7 +733,15 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
     })();
   }, [id, business, locale]);
 
-  const updateStatus = async (status: 'sent' | 'paid' | 'draft' | 'total_loss') => {
+  // "Mark as sent" from a draft asks for the date it actually went out
+  // (default: the date it had before a "Mark as unsent", else today).
+  const [markSentDate, setMarkSentDate] = useState<string | null>(null);
+  const localDay = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const onScreenStatus = (status: 'sent' | 'paid' | 'draft' | 'total_loss') => {
+    if (status === 'sent' && invoice?.status === 'draft') { setMarkSentDate(invoice.sentAt ? localDay(invoice.sentAt) : todayLocalISO()); return; }
+    void updateStatus(status);
+  };
+  const updateStatus = async (status: 'sent' | 'paid' | 'draft' | 'total_loss', sentOn?: string) => {
     // Write-off (→ total_loss) and reinstate (total_loss → sent) are a
     // deletion-class action, gated on deleteInvoice; ordinary sent/paid/draft
     // transitions need editInvoice. The shared screen renders these buttons by
@@ -749,15 +758,19 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
     setUpdating(true);
     const update: any = { status };
     if (status === 'paid') update.paid_at = new Date().toISOString();
-    if (status === 'sent') update.sent_at = new Date().toISOString();
-    if (status === 'draft') update.sent_at = null; // undo "mark as sent"
+    // A picked past date (Mark as sent dialog) is stored at local noon so it
+    // never slips a day across timezones; otherwise "now".
+    const sentIso = sentOn && sentOn < todayLocalISO() ? new Date(`${sentOn}T12:00:00`).toISOString() : new Date().toISOString();
+    if (status === 'sent') update.sent_at = sentIso;
+    // "Mark as unsent" keeps sent_at (only read while status is 'sent'), so
+    // re-marking after a misclick starts from the original date.
     await supabase.from('invoices').update(update).eq('id', id);
     if (business) {
       void logAudit(supabase, business.id, status === 'paid' ? 'invoice.paid' : status === 'sent' ? 'invoice.sent' : 'invoice.unsent', 'invoice', id, {
         invoice_number: invoice?.invoiceNumber,
       });
     }
-    setInvoice(prev => prev ? { ...prev, status } : prev);
+    setInvoice(prev => prev ? { ...prev, status, ...(status === 'sent' ? { sentAt: sentIso } : {}) } : prev);
     setUpdating(false);
   };
 
@@ -1093,11 +1106,17 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
     // Business's custom templates (Ajustes → Facturas → Email) win; blank
     // falls back to the localized default. {{tokens}} substituted here.
     const c = invoice.clients[0];
+    const reminderOverdue = !!invoice?.dueDate && invoice.dueDate < todayLocalISO();
+    // Custom wording from Ajustes → Correos (blank = the defaults below).
+    const custom = opts?.reminder
+      ? customEmail(reminderOverdue ? 'reminder_overdue' : 'reminder', business ? await fetchEmailTemplates(supabase, business.id) : {})
+      : customEmail('invoice', {}, business);
     const { subject, body } = renderInvoiceEmail({
-      subjectTemplate: opts?.reminder ? null : business?.invoice_email_subject,
-      bodyTemplate: opts?.reminder ? null : business?.invoice_email_body,
-      defaultSubject: opts?.reminder ? tInv.reminders.emailSubject : tInv.emailSubject,
-      defaultBody: opts?.reminder ? tInv.reminders.emailBody : tInv.emailBody,
+      subjectTemplate: custom.subject,
+      bodyTemplate: custom.body,
+      // Past the due date → the "past due" reminder wording.
+      defaultSubject: opts?.reminder ? (reminderOverdue ? tInv.reminders.emailSubjectOverdue : tInv.reminders.emailSubject) : tInv.emailSubject,
+      defaultBody: opts?.reminder ? (reminderOverdue ? tInv.reminders.emailBodyOverdue : tInv.reminders.emailBody) : tInv.emailBody,
       vars: {
         number: invoice.invoiceNumber,
         link: includeLink ? url : '',
@@ -1209,7 +1228,7 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
         canWriteOff={canDelete}
         updating={updating}
         onBack={goBack}
-        onUpdateStatus={updateStatus}
+        onUpdateStatus={onScreenStatus}
         onPrint={onPrint}
         onViewInvoice={onViewInvoice}
         onShareLink={onShareLink}
@@ -1701,6 +1720,21 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
             >
               {tInv.payments.undoPaid}
             </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={markSentDate !== null} onClose={() => setMarkSentDate(null)} title={tInv.markSent} size="sm">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-semibold text-ink">{tInv.markSentDateLabel}</label>
+            <p className="text-xs text-muted -mt-1">{tInv.markSentDateHint}</p>
+            <input type="date" value={markSentDate ?? ''} max={todayLocalISO()} onChange={e => setMarkSentDate(e.target.value)}
+              className="rounded-xl border border-border bg-card px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary" />
+          </div>
+          <div className="flex gap-3">
+            <Button variant="secondary" onClick={() => setMarkSentDate(null)} fullWidth>{tc.buttons.cancel}</Button>
+            <Button onClick={() => { const d = markSentDate || todayLocalISO(); setMarkSentDate(null); void updateStatus('sent', d); }} fullWidth>{tInv.markSent}</Button>
           </div>
         </div>
       </Modal>

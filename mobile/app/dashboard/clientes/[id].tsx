@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { customEmail, fetchEmailTemplates } from '@amixos/shared/lib/emailTemplates';
+import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
 import { pdfMargins } from '@/lib/pdfMargins';
 import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
@@ -496,8 +498,11 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
   const [moreOpen, setMoreOpen] = useState(false);
   // Which-address picker for the generic Email action (multiple on file).
   const [emailPickOpen, setEmailPickOpen] = useState(false);
-  const sendPolicyEmail = (kind: PolicyDocKind) => {
+  const sendPolicyEmail = async (kind: PolicyDocKind) => {
     if (!client || !business) return;
+    // Custom wording from Ajustes → Correos: one subject for all three kinds
+    // ({{docs}} says which), blank = the per-kind defaults.
+    const polTpl = customEmail('policy', await fetchEmailTemplates(supabase, business.id));
     const draft = buildPolicyEmail({
       agents: policyAgents,
       kind,
@@ -516,10 +521,10 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
           .filter(Boolean).join(', '),
       },
       t: {
-        subjectCoi: td.policy.subjectCoi,
-        subjectWorkcomp: td.policy.subjectWorkcomp,
-        subjectBoth: td.policy.subjectBoth,
-        body: td.policy.body,
+        subjectCoi: polTpl.subject ?? td.policy.subjectCoi,
+        subjectWorkcomp: polTpl.subject ?? td.policy.subjectWorkcomp,
+        subjectBoth: polTpl.subject ?? td.policy.subjectBoth,
+        body: polTpl.body ?? td.policy.body,
         docsCoi: td.policy.docsCoi,
         docsWorkcomp: td.policy.docsWorkcomp,
         docsBoth: td.policy.docsBoth,
@@ -531,6 +536,12 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
       },
     });
     if (!draft) return;
+    // Gmail connected → the editable preview, sent from the user's Gmail.
+    // Otherwise (or "Use my mail app") the mail app as before.
+    const via = await trySendViaGmail({ apiBaseUrl: getApiBaseUrl(), getJwt }, {
+      businessId: business.id, to: draft.to.split(',').map(x => x.trim()).filter(Boolean), cc: [], subject: draft.subject, body: draft.body,
+    });
+    if (via !== 'mailapp') return;
     openLink(`mailto:${draft.to}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`);
   };
 
@@ -543,9 +554,9 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
     }
     Alert.alert(td.policy.dialogTitle, undefined, [
       { text: tc.buttons.cancel, style: 'cancel' },
-      { text: td.policy.coi, onPress: () => sendPolicyEmail('coi') },
-      { text: td.policy.workcomp, onPress: () => sendPolicyEmail('workcomp') },
-      { text: td.policy.both, onPress: () => sendPolicyEmail('both') },
+      { text: td.policy.coi, onPress: () => void sendPolicyEmail('coi') },
+      { text: td.policy.workcomp, onPress: () => void sendPolicyEmail('workcomp') },
+      { text: td.policy.both, onPress: () => void sendPolicyEmail('both') },
     ]);
   };
 

@@ -2,6 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
+import { customEmail, fetchEmailTemplates } from '@amixos/shared/lib/emailTemplates';
+import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
 import { useDataChanged } from '@/lib/dataChanged';
 import { useEffect, useRef, useState } from 'react';
 import { SkeletonBlock, SkeletonStats, SkeletonCard, SkeletonList, SkeletonDetail } from '@amixos/shared/ui/Skeleton';
@@ -220,8 +222,11 @@ export default function ClienteDetailPage({ params }: { params: { id: string } }
   }, [moreOpen]);
   const policyAgents = parsePolicyAgents(business?.policy_agents);
   const canEmailPolicy = !!agentFor(policyAgents, 'coi');
-  const sendPolicyEmail = (kind: PolicyDocKind) => {
+  const sendPolicyEmail = async (kind: PolicyDocKind) => {
     if (!client || !business) return;
+    // Custom wording from Ajustes → Correos: one subject for all three kinds
+    // ({{docs}} says which), blank = the per-kind defaults.
+    const polTpl = customEmail('policy', await fetchEmailTemplates(supabase, business.id));
     const draft = buildPolicyEmail({
       agents: policyAgents,
       kind,
@@ -240,10 +245,10 @@ export default function ClienteDetailPage({ params }: { params: { id: string } }
           .filter(Boolean).join(', '),
       },
       t: {
-        subjectCoi: td.policy.subjectCoi,
-        subjectWorkcomp: td.policy.subjectWorkcomp,
-        subjectBoth: td.policy.subjectBoth,
-        body: td.policy.body,
+        subjectCoi: polTpl.subject ?? td.policy.subjectCoi,
+        subjectWorkcomp: polTpl.subject ?? td.policy.subjectWorkcomp,
+        subjectBoth: polTpl.subject ?? td.policy.subjectBoth,
+        body: polTpl.body ?? td.policy.body,
         docsCoi: td.policy.docsCoi,
         docsWorkcomp: td.policy.docsWorkcomp,
         docsBoth: td.policy.docsBoth,
@@ -256,6 +261,12 @@ export default function ClienteDetailPage({ params }: { params: { id: string } }
     });
     if (!draft) return;
     setPolicyDialog(false);
+    // Gmail connected → the editable preview, sent from the user's Gmail.
+    // Otherwise (or "Use my mail app") the mail app as before.
+    const via = await trySendViaGmail({ apiBaseUrl: getApiBaseUrl(), getJwt }, {
+      businessId: business.id, to: draft.to.split(',').map(x => x.trim()).filter(Boolean), cc: [], subject: draft.subject, body: draft.body,
+    });
+    if (via !== 'mailapp') return;
     window.location.href = `mailto:${draft.to}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`;
   };
 
