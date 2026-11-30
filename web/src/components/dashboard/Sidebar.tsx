@@ -214,7 +214,9 @@ export function Sidebar() {
         // the full width (long names wrap instead of "The Pivo…").
         <div className="px-4 pt-4 pb-5 border-b border-border-soft flex flex-col gap-3">
           <div className="flex items-center justify-between pl-1">
-            <Logo variant="side" width={96} />
+            <Link href="/dashboard" aria-label="Amixos" onClick={() => setOpen(false)} className="rounded-lg hover:opacity-80 transition-opacity">
+              <Logo variant="side" width={96} />
+            </Link>
             <NotificationBell onNavigate={() => setOpen(false)} />
           </div>
           <BusinessSwitcher />

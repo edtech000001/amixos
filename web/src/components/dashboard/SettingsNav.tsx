@@ -14,7 +14,8 @@ import { Building2, ClipboardList, Users, Link2, User, Activity, ArrowLeft, File
 import { useLang } from '@/i18n/LangProvider';
 import { useApp } from '@/lib/AppContext';
 import { can } from '@amixos/shared/lib/permissions';
-import { BusinessSwitcher } from '@/components/BusinessSwitcher';
+import { Logo } from '@amixos/shared/ui/Logo';
+import { NotificationBell } from '@/components/dashboard/NotificationBell';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { useSidebarCollapsed } from './useSidebarCollapsed';
 import { Tooltip } from '@amixos/shared/ui/Tooltip';
@@ -75,18 +76,34 @@ export function SettingsNav({ activeTab, onTabClick }: Props) {
 
   return (
     <aside className={`w-full md:shrink-0 border-b md:border-b-0 md:border-r border-border-soft bg-card md:h-screen md:sticky md:top-0 flex flex-col transition-[width] duration-200 ${collapsed ? 'md:w-[68px]' : 'md:w-60'}`}>
+      {/* Amixos logo (→ dashboard) + bell, then the "Settings" title. No
+          business switcher — switching happens from the main sidebar. */}
       {!collapsed ? (
-        <div className="px-6 py-5 border-b border-border-soft">
-          <BusinessSwitcher />
+        // Same box as the main Sidebar header (px-4 pt-4, logo + bell row) so
+        // the logo stays put when drilling into / out of Settings.
+        <div className="px-4 pt-4 pb-5 border-b border-border-soft flex flex-col gap-3">
+          <div className="flex items-center justify-between pl-1">
+            <Link href="/dashboard" aria-label="Amixos" className="rounded-lg hover:opacity-80 transition-opacity">
+              <Logo variant="side" width={96} />
+            </Link>
+            <NotificationBell />
+          </div>
+          <h1 className="text-xl font-bold text-ink pl-1">{t.title}</h1>
         </div>
       ) : (
         <>
-          {/* Mobile always shows the full switcher — collapse is desktop-only. */}
-          <div className="px-6 py-5 border-b border-border-soft md:hidden">
-            <BusinessSwitcher />
+          {/* Mobile always shows the full header — collapse is desktop-only. */}
+        <div className="px-4 pt-4 pb-5 border-b border-border-soft flex flex-col gap-3 md:hidden">
+          <div className="flex items-center justify-between pl-1">
+            <Link href="/dashboard" aria-label="Amixos" className="rounded-lg hover:opacity-80 transition-opacity">
+              <Logo variant="side" width={96} />
+            </Link>
+            <NotificationBell />
           </div>
+          <h1 className="text-xl font-bold text-ink pl-1">{t.title}</h1>
+        </div>
           <div className="hidden md:flex py-4 border-b border-border-soft items-center justify-center">
-            <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center text-sm font-bold" title={business?.name ?? 'Amixos'}>
+            <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center text-sm font-bold" title={t.title}>
               {(business?.name ?? 'A').charAt(0).toUpperCase()}
             </div>
           </div>

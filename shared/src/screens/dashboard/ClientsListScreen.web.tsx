@@ -410,8 +410,10 @@ export function ClientsListScreen({
       ) : null}
 
       {/* Search + view controls (jobs-layout pattern: controls beside the bar) */}
-      <div className="flex flex-wrap justify-end items-start gap-2 mb-4">
-      <div className="relative flex-1 min-w-[14rem]">
+      {/* One row even in the narrow split-view column: search shrinks, Select
+          goes icon-only below c-sm (container width). */}
+      <div className="flex justify-end items-start gap-2 mb-4">
+      <div className="relative flex-1 min-w-0">
         <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
         <input
           value={search}
@@ -451,11 +453,12 @@ export function ClientsListScreen({
             <button
               onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}
               title={t.selectButton}
-              className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
+              aria-label={t.selectButton}
+              className={`shrink-0 flex items-center gap-1.5 px-3 c-sm:px-4 py-2.5 rounded-xl border text-sm font-semibold transition-colors ${
                 selectMode ? 'bg-primary/10 border-primary text-primary' : 'bg-card border-border text-ink hover:bg-surface'
               }`}
             >
-              <ListChecks size={15} /> {t.selectButton}
+              <ListChecks size={18} className="c-sm:w-[15px] c-sm:h-[15px]" /> <span className="hidden c-sm:inline">{t.selectButton}</span>
             </button>
           ) : null}
       </div>
@@ -590,7 +593,7 @@ const ClientRow = memo(function ClientRow({
   return (
     // content-visibility skips layout/paint for offscreen rows — keeps huge
     // client lists cheap. Intrinsic size ≈ row height so scrolling stays smooth.
-    <div className={`[content-visibility:auto] [contain-intrinsic-size:auto_76px] group flex items-center gap-3 px-5 py-4 border-b border-b-border-soft last:border-b-0 ${isChecked ? 'bg-primary/5' : active ? 'bg-primary/10 ring-2 ring-inset ring-primary' : 'hover:bg-surface'}`}>
+    <div className={`[content-visibility:auto] [contain-intrinsic-size:auto_76px] group flex items-center gap-3 px-5 py-4 border-b border-b-border-soft last:border-b-0 ${isChecked ? 'bg-primary/5' : active ? 'bg-primary/10 ring-2 ring-inset ring-primary rounded-2xl' : 'hover:bg-surface'}`}>
       {/* Checkbox only exists while selection mode is on (jobs-list pattern). */}
       {selectMode ? (
         <span

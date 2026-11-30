@@ -2439,7 +2439,6 @@ export default function AjustesPage() {
 
       {/* Content */}
       <div className="flex-1 min-w-0 p-6">
-        <h1 className="text-2xl font-bold text-ink mb-6">{t.title}</h1>
 
           {/* ══ NEGOCIO ══════════════════════════════════════════════ */}
           {tab === 'negocio' && (

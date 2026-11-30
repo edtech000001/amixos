@@ -414,8 +414,10 @@ export function EmployeesScreen({
 
       {tab === 'empleados' ? (
         <>
-        <div className="flex flex-wrap justify-end items-start gap-2 mb-4">
-        <div className="relative flex-1 min-w-[14rem]">
+        {/* One row even in the narrow split-view column (like Clients): the
+            search box shrinks instead of pushing a button onto its own line. */}
+        <div className="flex justify-end items-start gap-2 mb-4">
+        <div className="relative flex-1 min-w-0">
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
           <input
             value={search}
@@ -451,6 +453,7 @@ export function EmployeesScreen({
             type="button"
             onClick={() => (selectionMode ? exitSelect() : setSelectMode(true))}
             title={t.selectAllShort}
+            aria-label={t.selectAllShort}
             className={`shrink-0 flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border text-sm font-semibold shadow-sm transition-colors ${
               selectionMode ? 'bg-primary/10 border-primary text-primary' : 'bg-card border-border text-muted hover:bg-surface'
             }`}
@@ -564,7 +567,7 @@ export function EmployeesScreen({
                 data-scroll-anchor={e.id}
                 onClick={(ev) => rowClick(ev, e.id, i)}
                 className={`[content-visibility:auto] [contain-intrinsic-size:auto_72px] w-full text-left flex items-center gap-3 px-5 py-4 hover:bg-surface transition-colors select-none ${
-                  selectedIds.has(e.id) ? 'bg-primary/5' : activeId === e.id ? 'bg-primary/10 ring-2 ring-inset ring-primary' : ''
+                  selectedIds.has(e.id) ? 'bg-primary/5' : activeId === e.id ? 'bg-primary/10 ring-2 ring-inset ring-primary rounded-2xl' : ''
                 } ${i < orderedEmployees.length - 1 ? 'border-b border-border-soft' : ''}`}
               >
                 {selectionMode ? (

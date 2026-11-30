@@ -52,7 +52,9 @@ export function SplitSection({ base, list, children }: { base: string; list: Rea
           {list}
         </div>
       ) : null}
-      {isList ? null : <div className={split ? 'flex-1 min-w-0' : ''}>{children}</div>}
+      {/* Container too: detail headers fit their buttons to the PANE's width
+          (c-lg: labels; narrower: icon-only), not the window's. */}
+      {isList ? null : <div className={split ? 'flex-1 min-w-0 [container-type:inline-size]' : '[container-type:inline-size]'}>{children}</div>}
     </div>
   );
 }

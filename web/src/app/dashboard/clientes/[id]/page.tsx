@@ -8,7 +8,7 @@ import { SkeletonBlock, SkeletonStats, SkeletonCard, SkeletonList, SkeletonDetai
 import { confirm, alertMessage } from '@amixos/shared/ui/confirmBus';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ArrowLeft, Phone, Mail, MapPin, FileText, Plus, Pencil, Building2, Trash2, Star, UserPlus, Printer, Share2, ShieldCheck, MoreHorizontal } from 'lucide-react';
+import { ArrowLeft, Phone, Mail, MapPin, FileText, Plus, Pencil, Building2, Trash2, Star, UserPlus, Printer, Share2, ShieldCheck, MoreHorizontal, ClipboardPlus } from 'lucide-react';
 import { createSupabaseClient } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
 import { ccContactEmails, isUndefinedColumn, withoutEmailIncludeFlags } from '@amixos/shared/lib/clientRecipients';
@@ -576,47 +576,49 @@ export default function ClienteDetailPage({ params }: { params: { id: string } }
   return (
     <div className="p-6">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
+      {/* Narrow pane (split view, small laptop): secondary actions go icon-only
+          via c-lg (container width) — labels never wrap onto two lines. */}
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center gap-3 min-w-0">
           <Link href={backHref} className="p-2 rounded-xl hover:bg-border-soft transition-colors">
             <ArrowLeft size={18} className="text-muted"/>
           </Link>
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-12 h-12 shrink-0 rounded-full bg-primary/10 flex items-center justify-center">
               <span className="text-primary text-lg font-bold">
                 {(client.first_name || client.company || '?').charAt(0)}{(client.last_name || '').charAt(0)}
               </span>
             </div>
-            <div>
-              <h1 className="text-xl font-bold text-ink">{client.first_name} {client.last_name}</h1>
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold text-ink truncate">{client.first_name} {client.last_name}</h1>
               {client.company && (
-                <p className="text-sm text-muted flex items-center gap-1">
+                <p className="text-sm text-muted flex items-center gap-1 truncate">
                   <Building2 size={13} className="text-faint"/> {client.company}
                 </p>
               )}
             </div>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 shrink-0">
           {canDelete && (
-            <Button variant="secondary" size="sm" onClick={deleteClient}
-              className="text-red-600 hover:bg-red-500/10 hover:text-red-700">
-              <Trash2 size={14} className="mr-1.5"/> {tc.buttons.delete}
+            <Button variant="secondary" size="sm" onClick={deleteClient} title={tc.buttons.delete} aria-label={tc.buttons.delete}
+              className="text-red-600 hover:bg-red-500/10 hover:text-red-700 whitespace-nowrap">
+              <Trash2 size={14} className="w-[18px] h-[18px] c-lg:w-3.5 c-lg:h-3.5 c-lg:mr-1.5"/> <span className="hidden c-lg:inline">{tc.buttons.delete}</span>
             </Button>
           )}
-          <Button variant="secondary" size="sm" onClick={() => setShareDialog(true)}>
-            <Printer size={14} className="mr-1.5"/> {td.sharePdfBtn}
+          <Button variant="secondary" size="sm" onClick={() => setShareDialog(true)} title={td.sharePdfBtn} aria-label={td.sharePdfBtn} className="whitespace-nowrap">
+            <Printer size={14} className="w-[18px] h-[18px] c-lg:w-3.5 c-lg:h-3.5 c-lg:mr-1.5"/> <span className="hidden c-lg:inline">{td.sharePdfBtn}</span>
           </Button>
           {canEdit && (
-            <Button variant="secondary" size="sm" onClick={() => { setEditError(''); setEditModal(true); }}>
-              <Pencil size={14} className="mr-1.5"/> {tc.buttons.edit}
+            <Button variant="secondary" size="sm" onClick={() => { setEditError(''); setEditModal(true); }} title={tc.buttons.edit} aria-label={tc.buttons.edit} className="whitespace-nowrap">
+              <Pencil size={14} className="w-[18px] h-[18px] c-lg:w-3.5 c-lg:h-3.5 c-lg:mr-1.5"/> <span className="hidden c-lg:inline">{tc.buttons.edit}</span>
             </Button>
           )}
           <Link href={`/dashboard/trabajos/nuevo?client=${id}`}>
-            <Button variant="secondary" size="sm"><Plus size={14} className="mr-1.5"/> {full.dashboard.jobs.newDropdown.jobOption}</Button>
+            <Button variant="secondary" size="sm" title={full.dashboard.jobs.newDropdown.jobOption} aria-label={full.dashboard.jobs.newDropdown.jobOption} className="whitespace-nowrap"><ClipboardPlus size={14} className="w-[18px] h-[18px] c-lg:w-3.5 c-lg:h-3.5 c-lg:mr-1.5"/> <span className="hidden c-lg:inline">{full.dashboard.jobs.newDropdown.jobOption}</span></Button>
           </Link>
           <Link href={`/dashboard/facturas/nueva?client=${id}`}>
-            <Button size="sm"><Plus size={14} className="mr-1.5"/> {full.dashboard.invoices.newInvoice}</Button>
+            <Button size="sm" className="whitespace-nowrap"><Plus size={14} className="mr-1.5"/> {full.dashboard.invoices.newInvoice}</Button>
           </Link>
           <div className="relative" ref={moreRef}>
             <Button variant="secondary" size="sm" onClick={() => setMoreOpen(o => !o)}

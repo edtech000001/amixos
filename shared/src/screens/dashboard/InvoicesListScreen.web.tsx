@@ -521,8 +521,10 @@ export function InvoicesListScreen({
       ) : null}
 
       {/* Search + filter controls */}
-      <div className="flex flex-wrap justify-end items-center gap-2 mb-4">
-        <div className="relative flex-1 min-w-[14rem]">
+      {/* Narrow column (split view): search on its own full row, Select + Sort
+          grouped on the next (jobs-list pattern); wide: one row (c-md container). */}
+      <div className="flex flex-wrap c-md:flex-nowrap justify-end items-center gap-2 mb-4">
+        <div className="relative w-full c-md:w-auto c-md:flex-1 min-w-0">
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
           <input
             value={search}
@@ -543,6 +545,7 @@ export function InvoicesListScreen({
             </button>
           ) : null}
         </div>
+        <div className="flex items-center gap-2 shrink-0">
         {onBulkDelete ? (
           <button
             onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}
@@ -569,6 +572,7 @@ export function InvoicesListScreen({
           active={sortActive || groupBy !== 'none'}
           labels={{ sortBy: full.common.filters.sortBy, groupBy: full.common.filters.groupBy, buttonLabel: full.common.filters.sortButton }}
         />
+        </div>
       </div>
 
       {/* Status tabs — multi-select; "all" is an icon reset. */}
@@ -709,7 +713,7 @@ export function InvoicesListScreen({
                       data-scroll-anchor={inv.id}
                       onClick={(e) => (selectMode ? handleSelectClick(inv.id, e.shiftKey) : onInvoicePress(inv.id))}
                       className={`[content-visibility:auto] [contain-intrinsic-size:auto_72px] w-full flex items-center gap-4 px-5 py-4 border-b border-border-soft last:border-b-0 text-left transition-colors ${
-                        selectMode && selectedIds.has(inv.id) ? 'bg-primary/5' : activeId === inv.id ? 'bg-primary/10 ring-2 ring-inset ring-primary' : 'hover:bg-surface'
+                        selectMode && selectedIds.has(inv.id) ? 'bg-primary/5' : activeId === inv.id ? 'bg-primary/10 ring-2 ring-inset ring-primary rounded-2xl' : 'hover:bg-surface'
                       }`}
                     >
                       {selectMode ? (
