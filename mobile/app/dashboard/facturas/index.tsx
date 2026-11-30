@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { ownAndClientPays } from '@amixos/shared/lib/invoiceBillThrough';
 import { Alert, InteractionManager, View } from 'react-native';
@@ -473,6 +474,9 @@ export default function FacturasTab() {
         }
       />
   );
+
+  // Ami saved something (its chat is a modal, so focus reloads don't fire).
+  useDataChanged(() => reload());
 
   return (
     <View className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>

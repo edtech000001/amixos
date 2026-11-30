@@ -604,6 +604,8 @@ export default function TrabajosPage() {
 
   // Split view: refresh when the detail pane on the right saves something.
   useDataChanged(['jobs', 'job_', 'clients'], () => reload(), !!splitActiveId);
+  // Ami saved something — any view (its panel doesn't take focus from the list).
+  useDataChanged(['ami'], () => reload(), true);
 
   return (
     <>

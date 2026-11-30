@@ -615,6 +615,8 @@ export default function ClientesPage() {
 
   // Split view: refresh when the detail pane on the right saves something.
   useDataChanged(['clients', 'client_'], () => reRun(), !!splitActiveId);
+  // Ami saved something — any view (its panel doesn't take focus from the list).
+  useDataChanged(['ami'], () => reRun(), true);
 
   return (
     <ClientsListScreen

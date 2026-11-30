@@ -1,5 +1,6 @@
 'use client';
 
+import { notifyDataChanged } from '@/lib/dataChanged';
 import { useMemo, useRef } from 'react';
 import {
   useAssistantCore,
@@ -70,5 +71,6 @@ export function useAssistant(
     };
   }, [business, user?.id, activeLocationId, full]);
 
-  return useAssistantCore(businessId, fetcher, onNavigate, local);
+  // 'ami': split lists and the open job / invoice / client page reload.
+  return useAssistantCore(businessId, fetcher, onNavigate, local, () => notifyDataChanged('ami'));
 }

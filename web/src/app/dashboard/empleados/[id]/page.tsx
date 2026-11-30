@@ -8,6 +8,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { notifyDataChanged } from '@/lib/dataChanged';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { SkeletonCard, SkeletonDetail } from '@amixos/shared/ui/Skeleton';
 import { confirm, alertMessage } from '@amixos/shared/ui/confirmBus';
@@ -326,6 +327,7 @@ export default function EmpleadoDetailPage({ params }: { params: { id: string } 
       // since LangProvider seeds from getDeviceLocale() on first launch.
       body: JSON.stringify({ business_id: business.id, email, role, locale }),
     });
+    if (res.ok) notifyDataChanged('employees'); // API write — refresh the split-view list
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       const codeMap: Record<string, string> = {
@@ -357,6 +359,7 @@ export default function EmpleadoDetailPage({ params }: { params: { id: string } 
         method: 'DELETE',
         headers: { Authorization: `Bearer ${await getJwt()}` },
       });
+      if (res.ok) notifyDataChanged('employees');
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         setAccessError(`${body.message ?? 'Error'} (${res.status})`);

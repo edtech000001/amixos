@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react';
+import { notifyDataChanged } from '@/lib/dataChanged';
 import {
   useAssistantCore,
   type AssistantFetcher,
@@ -67,5 +68,5 @@ export function useAssistant(
     };
   }, [business, user?.id, activeLocationId, full]);
 
-  return useAssistantCore(businessId, fetcher, onNavigate, local);
+  return useAssistantCore(businessId, fetcher, onNavigate, local, notifyDataChanged);
 }

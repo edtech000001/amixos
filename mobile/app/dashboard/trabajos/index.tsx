@@ -1,4 +1,5 @@
 import { todayLocalISO } from '@amixos/shared/lib/format';
+import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, InteractionManager, View, Text, Pressable, TextInput, ScrollView, Modal as RNModal, KeyboardAvoidingView, Platform } from 'react-native';
@@ -727,6 +728,9 @@ export default function TrabajosTab() {
         onFiltersChange={handleFiltersChange}
       />
   );
+
+  // Ami saved something (its chat is a modal, so focus reloads don't fire).
+  useDataChanged(() => reload());
 
   return (
     <View className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>

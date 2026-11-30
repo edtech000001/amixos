@@ -42,6 +42,8 @@ export function useAssistantCore(
   /** Platform env — invoice edits and actions are applied locally with the
    *  shared helpers (same code paths as the app's own screens). */
   local?: AssistantLocalEnv & { messages: { undone: string; nothingToUndo: string } },
+  /** Called after Ami saved or undid something, so open screens can refresh. */
+  onDataChanged?: () => void,
 ) {
   const [bubbles, setBubbles] = useState<AssistantBubble[]>([]);
   const [pendingDraft, setPendingDraft] = useState<AssistantDraft | null>(null);
@@ -52,6 +54,8 @@ export function useAssistantCore(
   const seqRef = useRef(0);
   const onNavigateRef = useRef(onNavigate);
   onNavigateRef.current = onNavigate;
+  const onDataChangedRef = useRef(onDataChanged);
+  onDataChangedRef.current = onDataChanged;
   const confirmingRef = useRef(false);
   // How to reverse the last change applied in this conversation.
   const undoRef = useRef<(() => Promise<void>) | null>(null);
@@ -92,6 +96,7 @@ export function useAssistantCore(
         ),
       );
       setPendingDraft(null);
+      onDataChangedRef.current?.();
       return data.job_id;
     } catch (e) {
       // Server-side validation (e.g. required fields the draft is missing)
@@ -118,6 +123,7 @@ export function useAssistantCore(
     if (!run) { say(local?.messages.nothingToUndo ?? 'Nada que deshacer.'); return; }
     try {
       await run();
+      onDataChangedRef.current?.();
       say(local?.messages.undone ?? 'Listo, lo deshice.');
     } catch (e) {
       const msg = e instanceof Error ? e.message : '';

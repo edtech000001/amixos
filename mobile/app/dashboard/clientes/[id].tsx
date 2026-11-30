@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { SkeletonBlock, SkeletonStats, SkeletonCard, SkeletonList } from '@amixos/shared/ui/Skeleton';
 import {
@@ -401,6 +402,8 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
   // via router.replace. A plain useEffect keyed on [id, business?.id] would
   // skip the reload because the id is the same as before — leaving the page
   // showing stale data until a manual refresh.
+  // Ami changed something — reload what this pane shows.
+  useDataChanged(() => { void load(); });
   useFocusEffect(
     useCallback(() => {
       void load();

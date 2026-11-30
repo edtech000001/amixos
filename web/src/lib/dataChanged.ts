@@ -4,11 +4,20 @@
 // right writes through the shared Supabase client, and the list on the left
 // (kept mounted by SplitSection) refreshes when a table it shows changes.
 // Fired from the client's fetch wrapper (lib/supabase.ts) after any successful
-// REST write; RPCs are skipped (most are reads sent as POST).
+// REST write; RPCs only when listed in WRITE_RPCS (most are reads sent as POST).
 
 import { useEffect, useRef } from 'react';
 
 const EVENT = 'amixos:data-changed';
+/** RPCs that WRITE, and the table whose lists they change (other RPCs are reads). */
+const WRITE_RPCS: Record<string, string> = {
+  transfer_business_ownership: 'employees',
+};
+
+/** For writes that don't go through the Supabase client (our API server: Ami, invites). */
+export function notifyDataChanged(table: string) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(EVENT, { detail: table }));
+}
 
 export function notifyingFetch(inner: typeof fetch): typeof fetch {
   return async (input, init) => {
@@ -16,8 +25,9 @@ export function notifyingFetch(inner: typeof fetch): typeof fetch {
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     if (res.ok && method !== 'GET' && method !== 'HEAD' && typeof window !== 'undefined') {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const table = /\/rest\/v1\/([^/?]+)/.exec(url)?.[1];
-      if (table && table !== 'rpc') window.dispatchEvent(new CustomEvent(EVENT, { detail: table }));
+      const m = /\/rest\/v1\/(rpc\/)?([^/?]+)/.exec(url);
+      const table = m ? (m[1] ? WRITE_RPCS[m[2]] : m[2]) : undefined;
+      if (table) notifyDataChanged(table);
     }
     return res;
   };

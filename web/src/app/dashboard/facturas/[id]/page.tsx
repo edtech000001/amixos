@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { useDataChanged } from '@/lib/dataChanged';
 import { ZoomControls } from '@/components/ui/ZoomControls';
 import { useEscapeKey } from '@/lib/useEscapeKey';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
@@ -397,6 +398,8 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
     if (data) setInvoice(mapInvoice(data as unknown as RawInvoice, []));
     await loadJobs();
   }, [id, supabase, loadJobs]);
+  // Ami saved something (e.g. edited this invoice) — reload it.
+  useDataChanged(['ami'], () => { void reloadInvoice(); }, true);
 
   // Load active price-sheet items (for the Autoprice button).
   useEffect(() => {

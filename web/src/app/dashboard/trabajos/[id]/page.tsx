@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { useDataChanged } from '@/lib/dataChanged';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { SkeletonBlock, SkeletonStats, SkeletonCard, SkeletonList, SkeletonDetail } from '@amixos/shared/ui/Skeleton';
 import Link from 'next/link';
@@ -230,6 +231,8 @@ export default function TrabajoDetailPage({ params }: { params: { id: string } }
   // True once ANY snapshot (cached or live) is on screen — revalidates run
   // silently instead of blanking back to the spinner.
   const hasDataRef = useRef(false);
+  // Ami saved something — reload (only Ami: this page's own saves must not reload mid-edit).
+  useDataChanged(['ami'], () => { void load(); }, true);
   const load = async () => {
     if (!business) return;
     // Cache-first: paint the last saved snapshot immediately, then let the

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { Alert, InteractionManager, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -517,6 +518,9 @@ export default function ClientesTab() {
         onFiltersChange={handleFiltersChange}
       />
   );
+
+  // Ami saved something (its chat is a modal, so focus reloads don't fire).
+  useDataChanged(() => reRun());
 
   return (
     <View className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>

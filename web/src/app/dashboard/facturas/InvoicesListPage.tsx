@@ -425,6 +425,8 @@ export default function FacturasPage() {
 
   // Split view: refresh when the detail pane on the right saves something.
   useDataChanged(['invoices', 'invoice_', 'payments'], () => reload(), !!splitActiveId);
+  // Ami saved something — any view (its panel doesn't take focus from the list).
+  useDataChanged(['ami'], () => reload(), true);
 
   return (
     <>

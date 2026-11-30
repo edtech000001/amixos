@@ -1338,7 +1338,7 @@ export default function EmpleadosPage() {
   );
 
   // Split view: refresh when the detail pane on the right saves something.
-  useDataChanged(['employees'], () => { if (business) void fetchEmployees(business.id).then(setEmployees); }, !!splitActiveId);
+  useDataChanged(['employees', 'business_members'], () => { void loadPeople(); }, !!splitActiveId);
 
   return (
     <EmployeesScreen

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { Alert, Share, View, Text, Pressable, ScrollView, Modal as RNModal, Linking, TextInput, KeyboardAvoidingView, Keyboard, Platform, Image, useWindowDimensions } from 'react-native';
 import { haptics } from '@amixos/shared/lib/haptics';
@@ -465,6 +466,8 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
     await loadJobs();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, supabase, loadJobs]);
+  // Ami changed something (e.g. edited this invoice's lines) — reload it.
+  useDataChanged(() => { void reloadInvoice(); void loadPayments(); });
   // loadPayments is declared further down; it's only called on pull, after render.
   const pull = usePullRefresh(() => Promise.all([reloadInvoice(), loadPayments()]));
 

@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { useDataChanged } from '@/lib/dataChanged';
 import { useEffect, useRef, useState } from 'react';
 import { SkeletonBlock, SkeletonStats, SkeletonCard, SkeletonList, SkeletonDetail } from '@amixos/shared/ui/Skeleton';
 import { confirm, alertMessage } from '@amixos/shared/ui/confirmBus';
@@ -339,6 +340,8 @@ export default function ClienteDetailPage({ params }: { params: { id: string } }
 
   // True once any snapshot (cached or live) painted.
   const hasDataRef = useRef(false);
+  // Ami saved something — reload (only Ami: this page's own saves must not reload mid-edit).
+  useDataChanged(['ami'], () => { void load(); }, true);
   const load = async () => {
     if (!business) return;
     // Cache-first: paint the last saved snapshot (written by this page and by

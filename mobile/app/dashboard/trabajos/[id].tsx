@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { SkeletonBlock, SkeletonCard } from '@amixos/shared/ui/Skeleton';
 import {
@@ -583,6 +584,8 @@ export function JobDetail({ embeddedId, onClose, onOpen, onChanged, onEdit }: {
   // would never re-run — leaving the detail showing stale pre-edit data
   // (description, address, internal/worker notes) until a manual refresh.
   // Reloading on focus picks up edits as soon as the user lands back here.
+  // Ami changed something — reload what this pane shows.
+  useDataChanged(() => { void load(); });
   useFocusEffect(
     useCallback(() => {
       void load();
