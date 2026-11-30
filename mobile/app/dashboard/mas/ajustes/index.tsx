@@ -297,6 +297,7 @@ export default function AjustesIndex() {
     <SafeAreaView className="flex-1 bg-surface" edges={['top']}>
       {split ? (
         <SplitView
+          expandable={false}
           listWidth={listWidth}
           list={list}
           detail={PanePage ? (

@@ -89,17 +89,22 @@ export function SplitSection({ base, list, children }: { base: string; list: Rea
           (c-lg: labels; narrower: icon-only), not the window's. */}
       {isList ? null : (
         <div className={`relative ${split ? 'flex-1 min-w-0 [container-type:inline-size]' : '[container-type:inline-size]'}`}>
-          {split ? (
-            // On the divider between list and pane, clear of the page's own header buttons.
-            <button type="button" onClick={() => setFullPage(true)} title={td.expand} aria-label={td.expand}
-              className={`${edgeBtn} -left-3.5 top-4`}>
-              <Maximize2 size={13} />
-            </button>
-          ) : canSplit && fullPage ? (
-            <button type="button" onClick={() => setFullPage(false)} title={td.backToSplit} aria-label={td.backToSplit}
-              className={`${edgeBtn} left-1 top-4`}>
-              <Columns2 size={13} />
-            </button>
+          {/* Zero-height sticky rail: keeps the button at the middle of the
+              screen on the divider while the detail scrolls. */}
+          {split || (canSplit && fullPage) ? (
+            <div className="sticky top-[50vh] h-0 z-20">
+              {split ? (
+                <button type="button" onClick={() => setFullPage(true)} title={td.expand} aria-label={td.expand}
+                  className={`${edgeBtn} -left-3.5 -translate-y-1/2`}>
+                  <Maximize2 size={13} />
+                </button>
+              ) : (
+                <button type="button" onClick={() => setFullPage(false)} title={td.backToSplit} aria-label={td.backToSplit}
+                  className={`${edgeBtn} left-1 -translate-y-1/2`}>
+                  <Columns2 size={13} />
+                </button>
+              )}
+            </div>
           ) : null}
           {children}
         </div>

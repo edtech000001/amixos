@@ -1,6 +1,8 @@
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Maximize2, Columns2 } from 'lucide-react-native';
+import { useLang } from '@/lib/i18n/LangProvider';
 import type { LucideIcon } from 'lucide-react-native';
 import { useThemeColors } from '@/lib/ThemeProvider';
 import { OverlayHost } from '@amixos/shared/ui/OverlayPortal';
@@ -29,18 +31,35 @@ export function useSplitView(opts?: { ignorePref?: boolean }): { split: boolean;
  * item on the right. The caller decides whether to use it (useSplitView) and
  * what fills each side.
  */
-export function SplitView({ list, detail, listWidth }: {
+export function SplitView({ list, detail, listWidth, expandable = true }: {
   list: ReactNode;
   detail: ReactNode;
   listWidth: number;
+  /** Round button on the divider that widens the detail to full screen (web parity). */
+  expandable?: boolean;
 }) {
   const c = useThemeColors();
+  const { t } = useLang();
+  const td = t.dashboard.settings.display;
+  const [full, setFull] = useState(false);
+  const btn = {
+    position: 'absolute' as const, top: '50%' as const, marginTop: -15, zIndex: 20, width: 30, height: 30, borderRadius: 15,
+    borderWidth: 1, borderColor: c.border, backgroundColor: c.card, alignItems: 'center' as const, justifyContent: 'center' as const,
+  };
   // OverlayHost: the list's Filters sheet covers BOTH panes, not just the list.
+  // Full screen hides the list with display:none so it stays mounted (scroll + filters kept).
   return (
     <OverlayHost>
       <View style={{ flex: 1, flexDirection: 'row' }}>
-        <View style={{ width: listWidth, borderRightWidth: 1, borderRightColor: c.border }}>{list}</View>
+        <View style={{ width: listWidth, borderRightWidth: 1, borderRightColor: c.border, display: full ? 'none' : 'flex' }}>{list}</View>
         <View style={{ flex: 1 }}>{detail}</View>
+        {expandable ? (
+          <Pressable onPress={() => setFull(f => !f)} hitSlop={8} accessibilityRole="button"
+            accessibilityLabel={full ? td.backToSplit : td.expand}
+            style={[btn, { left: full ? 6 : listWidth - 15 }]}>
+            {full ? <Columns2 size={14} color={c.muted} /> : <Maximize2 size={14} color={c.muted} />}
+          </Pressable>
+        ) : null}
       </View>
     </OverlayHost>
   );
