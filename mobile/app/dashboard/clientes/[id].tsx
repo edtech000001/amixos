@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { pdfMargins } from '@/lib/pdfMargins';
 import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { SkeletonBlock, SkeletonStats, SkeletonCard, SkeletonList } from '@amixos/shared/ui/Skeleton';
@@ -593,7 +594,7 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
       );
       // Render HTML → PDF on device, then surface the OS share sheet so
       // the user can save / send / print from there.
-      const { uri } = await Print.printToFileAsync({ html });
+      const { uri } = await Print.printToFileAsync({ html, ...pdfMargins(16) });
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, {
           mimeType: 'application/pdf',

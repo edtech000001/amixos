@@ -5,16 +5,21 @@ import type { LucideIcon } from 'lucide-react-native';
 import { useThemeColors } from '@/lib/ThemeProvider';
 import { OverlayHost } from '@amixos/shared/ui/OverlayPortal';
 import { useLeaveGuardStore } from '@/lib/leaveGuardStore';
+import { useSplitViewPref } from '@/lib/splitViewPref';
 
 /** Window width (pt) from which list screens show list + detail side by side
  *  (iPad, iPhone Duo unfolded). Phones top out around 440pt. */
 const SPLIT_MIN_WIDTH = 600;
 
 /** List pane width: a third of the window, kept between 300 and 400pt. */
-export function useSplitView(): { split: boolean; listWidth: number } {
+export function useSplitView(opts?: { ignorePref?: boolean }): { split: boolean; listWidth: number } {
   const { width } = useWindowDimensions();
+  // Personal opt-out (Settings → Navigation → Display): full-screen detail
+  // instead. The Settings hub ignores it (it's a menu, not a record list) so
+  // picking a layout there doesn't rearrange the page under the user.
+  const [prefOn] = useSplitViewPref();
   return {
-    split: width >= SPLIT_MIN_WIDTH,
+    split: (opts?.ignorePref || prefOn) && width >= SPLIT_MIN_WIDTH,
     listWidth: Math.round(Math.min(400, Math.max(300, width * 0.36))),
   };
 }

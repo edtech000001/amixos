@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { useSplitViewPref } from '@/components/dashboard/SplitSection';
 import { invalidateGmailSender } from '@amixos/shared/lib/gmailSend';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -216,6 +217,7 @@ export default function AjustesPage() {
   const tFields = full.dashboard.clients.fields;
   const searchParams = useSearchParams();
   const router = useRouter();
+  const [splitPref, setSplitPref] = useSplitViewPref();
   const [tab, setTab] = useState<Tab>((searchParams.get('tab') as Tab) || 'negocio');
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
@@ -3235,6 +3237,35 @@ export default function AjustesPage() {
           {/* ══ CUENTA ═══════════════════════════════════════════════ */}
           {tab === 'cuenta' && (
             <div className="flex flex-col gap-5">
+              {/* Display — personal, this browser only. */}
+              <div className="bg-card rounded-2xl border border-border-soft shadow-sm p-6">
+                <h2 className="text-base font-semibold text-ink mb-3">{t.display.heading}</h2>
+                <p className="text-xs text-muted -mt-2">{t.display.splitViewHint}</p>
+                {/* Pick a layout by clicking its preview. */}
+                <div className="mt-4 flex gap-3">
+                  {([true, false] as const).map(v => (
+                    <button key={String(v)} type="button" onClick={() => setSplitPref(v)} aria-pressed={splitPref === v}
+                      className={`w-44 rounded-xl border-2 p-2 text-left transition-colors ${splitPref === v ? 'border-primary' : 'border-border hover:border-faint'}`}>
+                      <div className="h-24 rounded-lg bg-surface p-1.5 flex gap-1.5" aria-hidden>
+                        <div className={`${v ? 'w-[38%]' : 'flex-1'} flex flex-col gap-1`}>
+                          {[0, 1, 2, 3].map(i => (
+                            <div key={i} className={`h-4 rounded ${v && i === 1 ? 'bg-primary/40' : 'bg-border'}`} />
+                          ))}
+                        </div>
+                        {v ? (
+                          <div className="flex-1 rounded bg-card border border-border-soft p-1.5 flex flex-col gap-1">
+                            <div className="h-2.5 w-2/3 rounded bg-primary/40" />
+                            <div className="h-1.5 w-full rounded bg-border" />
+                            <div className="h-1.5 w-5/6 rounded bg-border" />
+                            <div className="h-1.5 w-3/4 rounded bg-border" />
+                          </div>
+                        ) : null}
+                      </div>
+                      <p className={`text-xs font-semibold mt-1.5 ${splitPref === v ? 'text-primary' : 'text-muted'}`}>{v ? t.display.splitView : t.display.fullPage}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
               {/* Account info */}
               <div className="bg-card rounded-2xl border border-border-soft shadow-sm p-6">
                 <h2 className="text-base font-semibold text-ink mb-1">{t.account.heading}</h2>

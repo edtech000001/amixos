@@ -12,7 +12,7 @@ import { DatePicker } from '../../ui/DatePicker';
 import { confirm } from '../../ui/confirmBus';
 import type { PayrollFrequency, PayrollBreakdown, PayrollConfig, DriverPayMode, PayAdjustments } from '../../lib/payroll';
 import { getPayrollPeriod, parsePayrollAnchor } from '../../lib/payroll';
-import { formatMoneyInput } from '../../lib/format';
+import { formatMoneyInput, padMoney } from '../../lib/format';
 import { Tooltip } from '../../ui/Tooltip';
 import {
   type FormulaFieldDef,
@@ -1020,7 +1020,7 @@ export function PayrollScreen({
 
             <div>
               <label className="block text-sm font-semibold text-ink mb-2">{t.amountLabel}</label>
-              <input value={formatMoneyInput(manualAmount)} onChange={e => setManualAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal"
+              <input value={formatMoneyInput(manualAmount)} onBlur={() => setManualAmount(v => padMoney(v))} onChange={e => setManualAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal"
                 className="w-full rounded-2xl border border-border px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
             </div>
 
@@ -1040,7 +1040,7 @@ export function PayrollScreen({
                   <span className="text-sm font-bold text-amber-600 tabular-nums">{fmt(manualLoanOwed)} {t.loanOwed}</span>
                 </div>
                 <label className="block text-xs text-muted mt-2 mb-1">{t.loanDeductLabel}</label>
-                <input value={formatMoneyInput(manualLoanDeduct)} onChange={e => setManualLoanDeduct(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal"
+                <input value={formatMoneyInput(manualLoanDeduct)} onBlur={() => setManualLoanDeduct(v => padMoney(v))} onChange={e => setManualLoanDeduct(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal"
                   className="w-full rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
                 {(parseFloat(manualLoanDeduct) || 0) > 0 ? (
                   <p className="text-xs text-muted mt-1.5">{t.loanNetToPay}: <span className="font-bold text-ink tabular-nums">{fmt(manualNet)}</span></p>
@@ -1058,7 +1058,7 @@ export function PayrollScreen({
                     <X size={14} />
                   </button>
                 </div>
-                <input value={formatMoneyInput(advance)} onChange={e => setAdvance(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
+                <input value={formatMoneyInput(advance)} onBlur={() => setAdvance(v => padMoney(v))} onChange={e => setAdvance(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
                   className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
                 <input value={advanceReason} onChange={e => setAdvanceReason(e.target.value)} placeholder={t.deductReasonPlaceholder}
                   className="mt-2 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
@@ -1072,7 +1072,7 @@ export function PayrollScreen({
                     <X size={14} />
                   </button>
                 </div>
-                <input value={formatMoneyInput(addAmount)} onChange={e => setAddAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
+                <input value={formatMoneyInput(addAmount)} onBlur={() => setAddAmount(v => padMoney(v))} onChange={e => setAddAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
                   className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
                 <input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder={t.addReasonPlaceholder}
                   className="mt-2 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
@@ -1325,7 +1325,7 @@ export function PayrollScreen({
             {needsPayAmount ? (
               <div className="mb-4">
                 <label className="block text-sm font-semibold text-ink mb-2">{t.amountLabel}</label>
-                <input value={formatMoneyInput(payAmount)} onChange={e => setPayAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
+                <input value={formatMoneyInput(payAmount)} onBlur={() => setPayAmount(v => padMoney(v))} onChange={e => setPayAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
                   className="w-full rounded-2xl border border-primary bg-card px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
               </div>
             ) : null}
@@ -1424,7 +1424,7 @@ export function PayrollScreen({
             <div>
               <label className="block text-sm font-semibold text-ink mb-2">{t.bonusLabel}</label>
               <input
-                value={formatMoneyInput(bonus)}
+                value={formatMoneyInput(bonus)} onBlur={() => setBonus(v => padMoney(v))}
                 onChange={e => setBonus(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
                 placeholder="0.00"
                 inputMode="decimal"
@@ -1447,7 +1447,7 @@ export function PayrollScreen({
                 {loanBalanceOf(payRow.employeeId) > 0 ? (
                   <div className="mt-2">
                     <label className="block text-xs text-muted mb-1">{t.loanDeductLabel}</label>
-                    <input value={formatMoneyInput(loanDeduct)} onChange={e => setLoanDeduct(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal"
+                    <input value={formatMoneyInput(loanDeduct)} onBlur={() => setLoanDeduct(v => padMoney(v))} onChange={e => setLoanDeduct(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal"
                       className="w-full rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
                     {(parseFloat(loanDeduct) || 0) > 0 ? (
                       <p className="text-xs text-muted mt-1.5">{t.loanNetToPay}: <span className="font-bold text-ink tabular-nums">{fmt(netToPay)}</span></p>
@@ -1468,7 +1468,7 @@ export function PayrollScreen({
                     <X size={14} />
                   </button>
                 </div>
-                <input value={formatMoneyInput(advance)} onChange={e => setAdvance(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
+                <input value={formatMoneyInput(advance)} onBlur={() => setAdvance(v => padMoney(v))} onChange={e => setAdvance(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
                   className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
                 <input value={advanceReason} onChange={e => setAdvanceReason(e.target.value)} placeholder={t.deductReasonPlaceholder}
                   className="mt-2 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
@@ -1482,7 +1482,7 @@ export function PayrollScreen({
                     <X size={14} />
                   </button>
                 </div>
-                <input value={formatMoneyInput(addAmount)} onChange={e => setAddAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
+                <input value={formatMoneyInput(addAmount)} onBlur={() => setAddAmount(v => padMoney(v))} onChange={e => setAddAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00" inputMode="decimal" autoFocus
                   className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
                 <input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder={t.addReasonPlaceholder}
                   className="mt-2 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
@@ -1512,7 +1512,7 @@ export function PayrollScreen({
                 {showAddLoan || editingEntry ? (
                   <div className="mb-4 flex flex-col gap-2 rounded-2xl border border-border-soft bg-surface p-3">
                     <p className="text-sm font-semibold text-ink">{editingEntry ? t.loanEditTitle : t.loanNewTitle}</p>
-                    <input value={formatMoneyInput(loanAmount)} onChange={e => setLoanAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder={t.loanAmountPlaceholder} inputMode="decimal"
+                    <input value={formatMoneyInput(loanAmount)} onBlur={() => setLoanAmount(v => padMoney(v))} onChange={e => setLoanAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder={t.loanAmountPlaceholder} inputMode="decimal"
                       className="w-full rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
                     <input value={loanNote} onChange={e => setLoanNote(e.target.value)} placeholder={t.loanNotePlaceholder}
                       className="w-full rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
@@ -1592,7 +1592,7 @@ export function PayrollScreen({
                 {loanFormOpen ? (
                   <div className="mb-4 flex flex-col gap-2 rounded-2xl border border-border-soft bg-surface p-3">
                     <p className="text-sm font-semibold text-ink">{editingEntry ? t.loanEditTitle : showAddPayment ? t.loanPaymentNewTitle : t.loanNewTitle}</p>
-                    <input value={formatMoneyInput(loanAmount)} onChange={e => setLoanAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder={t.loanAmountPlaceholder} inputMode="decimal"
+                    <input value={formatMoneyInput(loanAmount)} onBlur={() => setLoanAmount(v => padMoney(v))} onChange={e => setLoanAmount(e.target.value.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder={t.loanAmountPlaceholder} inputMode="decimal"
                       className="w-full rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
                     <input value={loanNote} onChange={e => setLoanNote(e.target.value)} placeholder={t.loanNotePlaceholder}
                       className="w-full rounded-xl border border-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />

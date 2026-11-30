@@ -104,7 +104,7 @@ export default function AjustesIndex() {
   const { currentRole, user, business } = useApp();
   const t = full.dashboard.settings;
   const es = locale === 'es';
-  const { split, listWidth } = useSplitView();
+  const { split, listWidth } = useSplitView({ ignorePref: true });
   const [openKey, setOpenKey] = useState<string | null>(null);
 
 

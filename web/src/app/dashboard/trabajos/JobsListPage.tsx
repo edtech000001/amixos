@@ -2,7 +2,7 @@
 
 import { useDataChanged } from '@/lib/dataChanged';
 import { useSplitDetailId } from '@/components/dashboard/SplitSection';
-import { todayLocalISO } from '@amixos/shared/lib/format';
+import { todayLocalISO, padMoney } from '@amixos/shared/lib/format';
 export const dynamic = 'force-dynamic';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -811,7 +811,7 @@ export default function TrabajosPage() {
           <label className="block text-xs font-medium text-muted mb-1">{qq.priceLabel}</label>
           <div className="relative">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-faint text-sm">$</span>
-            <input value={formatMoneyInput(qPrice)} inputMode="decimal" onChange={e => setQPrice(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00"
+            <input value={formatMoneyInput(qPrice)} onBlur={() => setQPrice(v => padMoney(v))} inputMode="decimal" onChange={e => setQPrice(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0.00"
               className="w-full rounded-xl border border-border bg-card pl-6 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary" />
           </div>
         </div>

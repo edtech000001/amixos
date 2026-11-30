@@ -1,4 +1,4 @@
-import { todayLocalISO } from '@amixos/shared/lib/format';
+import { todayLocalISO, padMoney } from '@amixos/shared/lib/format';
 import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -829,7 +829,7 @@ export default function TrabajosTab() {
               <View className="relative justify-center mb-3">
                 <Text className="absolute left-3 z-10 text-faint">$</Text>
                 <TextInput
-                  value={formatMoneyInput(qPrice)}
+                  value={formatMoneyInput(qPrice)} onBlur={() => setQPrice(v => padMoney(v))}
                   onChangeText={v => setQPrice(v.replace(/[^0-9.]/g, ''))}
                   keyboardType="decimal-pad"
                   placeholder="0.00"

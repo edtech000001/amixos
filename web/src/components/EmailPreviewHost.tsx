@@ -26,7 +26,7 @@ function Recipients({ label, list, onChange, addLabel }: { label: string; list: 
   };
   return (
     <div className="flex items-start gap-2 border-b border-border-soft py-2">
-      <span className="w-14 shrink-0 pt-1.5 text-sm text-faint">{label}</span>
+      <span className="w-16 shrink-0 whitespace-nowrap pt-1.5 text-sm text-faint">{label}</span>
       <div className="flex-1 flex flex-wrap items-center gap-1.5">
         {list.map(a => (
           <span key={a} className="flex items-center gap-1 rounded-full bg-surface border border-border px-2.5 py-1 text-xs text-ink">
@@ -92,7 +92,7 @@ export default function EmailPreviewHost() {
           <Recipients label={p.to} list={to} onChange={setTo} addLabel={p.addEmail} />
           <Recipients label={p.cc} list={cc} onChange={setCc} addLabel={p.addEmail} />
           <div className="flex items-center gap-2 border-b border-border-soft py-2">
-            <span className="w-14 shrink-0 text-sm text-faint">{p.subject}</span>
+            <span className="w-16 shrink-0 whitespace-nowrap text-sm text-faint">{p.subject}</span>
             <input value={subject} onChange={e => setSubject(e.target.value)} className="flex-1 bg-transparent py-1 text-sm font-semibold text-ink focus:outline-none" />
           </div>
           <textarea

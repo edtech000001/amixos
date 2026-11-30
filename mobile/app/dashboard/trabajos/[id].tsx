@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { pdfMargins } from '@/lib/pdfMargins';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
@@ -882,7 +883,7 @@ export function JobDetail({ embeddedId, onClose, onOpen, onChanged, onEdit }: {
     if (!job || !business) return;
     const html = estimateHtml();
     try {
-      const { uri } = await Print.printToFileAsync({ html });
+      const { uri } = await Print.printToFileAsync({ html, ...pdfMargins(14) });
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' });
       }

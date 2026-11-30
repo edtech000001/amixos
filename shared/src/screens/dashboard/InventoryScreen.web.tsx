@@ -255,7 +255,7 @@ export function InventoryScreen({
                   {item.quantity}
                 </span>
                 <span className="w-16 text-center text-xs text-muted">{unitLabel(item.unit)}</span>
-                <span className="w-24 text-right text-sm text-ink">${item.unitCost.toFixed(2)}</span>
+                <span className="min-w-[6rem] text-right [overflow-wrap:anywhere] text-sm text-ink">${item.unitCost.toFixed(2)}</span>
                 <div className="w-28 flex items-center justify-end gap-1">
                   {onAdjustItem ? (
                     <button

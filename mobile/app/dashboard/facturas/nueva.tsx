@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PassthroughTag } from '@amixos/shared/lib/invoicing';
 import { SkeletonBlock, SkeletonCard } from '@amixos/shared/ui/Skeleton';
-import { formatMoneyInput, formatNumberGrouped, todayLocalISO } from '@amixos/shared/lib/format';
+import { formatMoneyInput, formatNumberGrouped, todayLocalISO, padMoney } from '@amixos/shared/lib/format';
 import {
   View,
   Text,
@@ -826,6 +826,7 @@ export function InvoiceForm({ embeddedEditId, onDone }: { embeddedEditId?: strin
                       <Text className="text-[10px] text-faint mb-1">{t.colRate}</Text>
                       <TextInput
                         value={formatMoneyInput(line.rateText ?? (line.rate ? String(line.rate) : ''))}
+                  onBlur={() => updateLine(line.id, 'rateText', padMoney(line.rateText ?? (line.rate ? String(line.rate) : '')))}
                         onChangeText={(v) => {
                           const clean = v.replace(/[^0-9.-]/g, '').replace(/(?!^)-/g, '');
                           updateLine(line.id, 'rateText', clean);

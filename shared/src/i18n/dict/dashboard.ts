@@ -285,8 +285,11 @@ export type DashboardDict = {
     dueShort: string;
     markSent: string;
     undoSent: string;
+    /** Opens the generated invoice (as the client sees it / the PDF). */
+    previewBtn: string;
     markPaid: string;
     markTotalLoss: string;
+    totalLossConfirm: string;
     markTotalLossConfirm: string;
     reinstateInvoice: string;
     daysOverdue: string;
@@ -1717,6 +1720,8 @@ export type DashboardDict = {
   };
   settings: {
     title: string;
+    /** Personal display preferences (split view). */
+    display: { heading: string; splitView: string; splitViewHint: string; expand: string; backToSplit: string; fullPage: string };
     importHub: {
       subtitle: string;
       orderHint: string;
@@ -3956,9 +3961,11 @@ export const dashboard: Record<Locale, DashboardDict> = {
       noClient: 'Sin cliente',
       dueShort: 'Vence {{date}}',
       markSent: 'Marcar enviada',
-      undoSent: 'Deshacer envío',
+      undoSent: 'Marcar como no enviada',
+      previewBtn: 'Ver factura',
       markPaid: 'Marcar pagada',
       markTotalLoss: 'Marcar pérdida total',
+      totalLossConfirm: '¿Marcar la factura {{number}} como pérdida total? Ya no contará como pendiente ni vencida. Puedes restablecerla después.',
       markTotalLossConfirm: '¿Marcar esta factura como pérdida total? Saldrá de vencidas y no contará en tus ingresos.',
       reinstateInvoice: 'Reactivar factura',
       daysOverdue: 'por {{n}} días',
@@ -5338,6 +5345,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
     },
     settings: {
       title: 'Ajustes',
+      display: { heading: 'Pantalla', splitView: 'Vista dividida', splitViewHint: 'En pantallas anchas, muestra la lista junto al elemento abierto.', expand: 'Abrir en pantalla completa', backToSplit: 'Volver a vista dividida', fullPage: 'Página completa' },
       importHub: {
         subtitle: 'Migra la información de tu negocio desde otra app o archivos CSV.',
         orderHint: 'Sigue el orden — cada paso enlaza con el anterior: los trabajos se vinculan a clientes y equipo por nombre, y las facturas se enlazan a los trabajos por su Project ID.',
@@ -7567,9 +7575,11 @@ export const dashboard: Record<Locale, DashboardDict> = {
       noClient: 'No client',
       dueShort: 'Due {{date}}',
       markSent: 'Mark sent',
-      undoSent: 'Undo sent',
+      undoSent: 'Mark as unsent',
+      previewBtn: 'View invoice',
       markPaid: 'Mark paid',
       markTotalLoss: 'Mark as total loss',
+      totalLossConfirm: 'Mark invoice {{number}} as a total loss? It will no longer count as owed or overdue. You can reinstate it later.',
       markTotalLossConfirm: 'Mark this invoice as a total loss? It drops out of overdue and stops counting toward your revenue.',
       reinstateInvoice: 'Reinstate invoice',
       daysOverdue: 'by {{n}} days',
@@ -8946,6 +8956,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
     },
     settings: {
       title: 'Settings',
+      display: { heading: 'Display', splitView: 'Split view', splitViewHint: 'On wide screens, show the list beside the open item.', expand: 'Open full page', backToSplit: 'Back to split view', fullPage: 'Full page' },
       importHub: {
         subtitle: "Migrate your business data from another app or CSV files.",
         orderHint: 'Follow the order — each step links to the previous one: jobs match clients and team by name, and invoices link to jobs by their Project ID.',

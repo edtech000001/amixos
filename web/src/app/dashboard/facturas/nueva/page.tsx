@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PassthroughTag } from '@amixos/shared/lib/invoicing';
 import { SkeletonBlock, SkeletonCard } from '@amixos/shared/ui/Skeleton';
-import { formatMoneyInput, formatNumberGrouped, todayLocalISO } from '@amixos/shared/lib/format';
+import { formatMoneyInput, formatNumberGrouped, todayLocalISO, padMoney } from '@amixos/shared/lib/format';
 import { Trash2, ArrowLeft, X, Search, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -672,6 +672,7 @@ function NuevaFacturaContent() {
                   inputMode="decimal"
                   placeholder="0.00"
                   value={formatMoneyInput(line.rateText ?? (line.rate ? String(line.rate) : ''))}
+                  onBlur={() => updateLine(i, 'rateText', padMoney(line.rateText ?? (line.rate ? String(line.rate) : '')))}
                   onChange={e => {
                     const clean = e.target.value.replace(/[^0-9.-]/g, '').replace(/(?!^)-/g, '');
                     updateLine(i, 'rateText', clean);
@@ -687,13 +688,15 @@ function NuevaFacturaContent() {
           </div>
 
           {/* Totals */}
+          {/* Amounts grow with the number and wrap (never overflow the card) — a
+              fixed w-24 spilled big totals outside it. */}
           <div className="mt-5 border-t border-border-soft pt-4 flex flex-col items-end gap-1">
-            <div className="flex items-center gap-8 text-sm">
-              <span className="text-muted">{t.subtotal}</span>
-              <span className="font-medium text-ink w-24 text-right tabular-nums">{fmt(subtotal)}</span>
+            <div className="max-w-full flex items-center gap-8 text-sm">
+              <span className="text-muted shrink-0">{t.subtotal}</span>
+              <span className="font-medium text-ink min-w-[6rem] text-right [overflow-wrap:anywhere] tabular-nums">{fmt(subtotal)}</span>
             </div>
-            <div className="flex items-center gap-4 text-sm">
-              <span className="text-muted">{t.taxPercent}</span>
+            <div className="max-w-full flex items-center gap-4 text-sm">
+              <span className="text-muted shrink-0">{t.taxPercent}</span>
               <input
                 type="text" inputMode="decimal"
                 value={taxRateText ?? (taxRate ? String(taxRate) : '')}
@@ -703,19 +706,19 @@ function NuevaFacturaContent() {
                   setTaxRateText(clean);
                   setTaxRate(parseFloat(clean) || 0);
                 }}
-                className="w-16 rounded-lg border border-border px-2 py-1 text-sm text-center focus:outline-none focus:ring-2 focus:ring-primary"
+                className="w-16 shrink-0 rounded-lg border border-border px-2 py-1 text-sm text-center focus:outline-none focus:ring-2 focus:ring-primary"
               />
-              <span className="font-medium text-ink w-24 text-right tabular-nums">{fmt(taxAmount)}</span>
+              <span className="font-medium text-ink min-w-[6rem] text-right [overflow-wrap:anywhere] tabular-nums">{fmt(taxAmount)}</span>
             </div>
             {discount > 0 && (
-              <div className="flex items-center gap-8 text-sm">
+              <div className="max-w-full flex items-center gap-8 text-sm">
                 <span className="text-muted">{t.discount}</span>
-                <span className="font-medium text-ink w-24 text-right">-{fmt(discount)}</span>
+                <span className="font-medium text-ink min-w-[6rem] text-right [overflow-wrap:anywhere]">-{fmt(discount)}</span>
               </div>
             )}
-            <div className="flex items-center gap-8 text-base font-bold border-t border-border-soft pt-2 mt-1">
-              <span className="text-ink">{t.total}</span>
-              <span className="text-primary w-24 text-right tabular-nums">{fmt(total)}</span>
+            <div className="max-w-full flex items-center gap-8 text-base font-bold border-t border-border-soft pt-2 mt-1">
+              <span className="text-ink shrink-0">{t.total}</span>
+              <span className="text-primary min-w-[6rem] text-right [overflow-wrap:anywhere] tabular-nums">{fmt(total)}</span>
             </div>
           </div>
         </div>

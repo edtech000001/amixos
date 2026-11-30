@@ -11,7 +11,7 @@ import { useThemeColors } from '../../theme';
 import { DatePicker } from '../../ui';
 import type { PayrollFrequency, PayrollBreakdown, PayrollConfig, DriverPayMode, PayAdjustments } from '../../lib/payroll';
 import { getPayrollPeriod, parsePayrollAnchor } from '../../lib/payroll';
-import { formatMoneyInput } from '../../lib/format';
+import { formatMoneyInput, padMoney } from '../../lib/format';
 import {
   type FormulaFieldDef,
   type FormulaToken,
@@ -1174,7 +1174,7 @@ export function PayrollScreen({
 
               <View className="mb-4" style={pairCell}>
                 <Text className="text-sm font-semibold text-ink mb-2">{t.amountLabel}</Text>
-                <TextInput value={formatMoneyInput(manualAmount)} onChangeText={v => setManualAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00"
+                <TextInput value={formatMoneyInput(manualAmount)} onBlur={() => setManualAmount(v => padMoney(v))} onChangeText={v => setManualAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00"
                   placeholderTextColor={c.faint} keyboardType="decimal-pad"
                   className="rounded-2xl border border-border bg-card px-4 py-3 text-ink" style={{ fontSize: 16 }} />
               </View>
@@ -1196,7 +1196,7 @@ export function PayrollScreen({
                     <Text className="text-sm font-bold text-amber-600 tabular-nums">{fmt(manualLoanOwed)} {t.loanOwed}</Text>
                   </View>
                   <Text className="text-xs text-muted mt-2 mb-1">{t.loanDeductLabel}</Text>
-                  <TextInput value={formatMoneyInput(manualLoanDeduct)} onChangeText={v => setManualLoanDeduct(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
+                  <TextInput value={formatMoneyInput(manualLoanDeduct)} onBlur={() => setManualLoanDeduct(v => padMoney(v))} onChangeText={v => setManualLoanDeduct(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
                     placeholder="0.00" placeholderTextColor={c.faint} keyboardType="decimal-pad"
                     className="rounded-xl border border-border bg-card px-3 py-2.5 text-ink" style={{ fontSize: 16 }} />
                   {(parseFloat(manualLoanDeduct) || 0) > 0 ? (
@@ -1215,7 +1215,7 @@ export function PayrollScreen({
                       <X size={14} color={c.faint} />
                     </Pressable>
                   </View>
-                  <TextInput value={formatMoneyInput(advance)} onChangeText={v => setAdvance(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
+                  <TextInput value={formatMoneyInput(advance)} onBlur={() => setAdvance(v => padMoney(v))} onChangeText={v => setAdvance(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
                     placeholder="0.00" placeholderTextColor={c.faint} keyboardType="decimal-pad" autoFocus
                     className="rounded-xl border border-border bg-card px-3 py-2.5 text-ink" style={{ fontSize: 16 }} />
                   <TextInput value={advanceReason} onChangeText={setAdvanceReason}
@@ -1231,7 +1231,7 @@ export function PayrollScreen({
                       <X size={14} color={c.faint} />
                     </Pressable>
                   </View>
-                  <TextInput value={formatMoneyInput(addAmount)} onChangeText={v => setAddAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
+                  <TextInput value={formatMoneyInput(addAmount)} onBlur={() => setAddAmount(v => padMoney(v))} onChangeText={v => setAddAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
                     placeholder="0.00" placeholderTextColor={c.faint} keyboardType="decimal-pad" autoFocus
                     className="rounded-xl border border-border bg-card px-3 py-2.5 text-ink" style={{ fontSize: 16 }} />
                   <TextInput value={addReason} onChangeText={setAddReason}
@@ -1611,7 +1611,7 @@ export function PayrollScreen({
             {needsPayAmount ? (
               <View className="mb-4">
                 <Text className="text-sm font-semibold text-ink mb-2">{t.amountLabel}</Text>
-                <TextInput value={formatMoneyInput(payAmount)} onChangeText={v => setPayAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00"
+                <TextInput value={formatMoneyInput(payAmount)} onBlur={() => setPayAmount(v => padMoney(v))} onChangeText={v => setPayAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))} placeholder="0.00"
                   placeholderTextColor={c.faint} keyboardType="decimal-pad" autoFocus
                   className="rounded-2xl border border-primary bg-card px-4 py-3 text-ink" style={{ fontSize: 16 }} />
               </View>
@@ -1708,7 +1708,7 @@ export function PayrollScreen({
             <View className="mb-4" style={pairCell}>
               <Text className="text-sm font-semibold text-ink mb-2">{t.bonusLabel}</Text>
               <TextInput
-                value={formatMoneyInput(bonus)}
+                value={formatMoneyInput(bonus)} onBlur={() => setBonus(v => padMoney(v))}
                 onChangeText={v => setBonus(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
                 placeholder="0.00"
                 placeholderTextColor={c.faint}
@@ -1731,7 +1731,7 @@ export function PayrollScreen({
                 {loanBalanceOf(payRow.employeeId) > 0 ? (
                   <View className="mt-2">
                     <Text className="text-xs text-muted mb-1">{t.loanDeductLabel}</Text>
-                    <TextInput value={formatMoneyInput(loanDeduct)} onChangeText={v => setLoanDeduct(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
+                    <TextInput value={formatMoneyInput(loanDeduct)} onBlur={() => setLoanDeduct(v => padMoney(v))} onChangeText={v => setLoanDeduct(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
                       placeholder="0.00" placeholderTextColor={c.faint} keyboardType="decimal-pad"
                       className="rounded-xl border border-border bg-card px-3 py-2.5 text-ink" style={{ fontSize: 16 }} />
                     {(parseFloat(loanDeduct) || 0) > 0 ? (
@@ -1753,7 +1753,7 @@ export function PayrollScreen({
                     <X size={14} color={c.faint} />
                   </Pressable>
                 </View>
-                <TextInput value={formatMoneyInput(advance)} onChangeText={v => setAdvance(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
+                <TextInput value={formatMoneyInput(advance)} onBlur={() => setAdvance(v => padMoney(v))} onChangeText={v => setAdvance(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
                   placeholder="0.00" placeholderTextColor={c.faint} keyboardType="decimal-pad" autoFocus
                   className="rounded-xl border border-border bg-card px-3 py-2.5 text-ink" style={{ fontSize: 16 }} />
                 <TextInput value={advanceReason} onChangeText={setAdvanceReason}
@@ -1769,7 +1769,7 @@ export function PayrollScreen({
                     <X size={14} color={c.faint} />
                   </Pressable>
                 </View>
-                <TextInput value={formatMoneyInput(addAmount)} onChangeText={v => setAddAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
+                <TextInput value={formatMoneyInput(addAmount)} onBlur={() => setAddAmount(v => padMoney(v))} onChangeText={v => setAddAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
                   placeholder="0.00" placeholderTextColor={c.faint} keyboardType="decimal-pad" autoFocus
                   className="rounded-xl border border-border bg-card px-3 py-2.5 text-ink" style={{ fontSize: 16 }} />
                 <TextInput value={addReason} onChangeText={setAddReason}
@@ -1807,7 +1807,7 @@ export function PayrollScreen({
                 {showAddLoan || editingEntry ? (
                   <View className="gap-2 mb-3 rounded-2xl border border-border-soft bg-surface p-3">
                     <Text className="text-sm font-semibold text-ink">{editingEntry ? t.loanEditTitle : t.loanNewTitle}</Text>
-                    <TextInput value={formatMoneyInput(loanAmount)} onChangeText={v => setLoanAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
+                    <TextInput value={formatMoneyInput(loanAmount)} onBlur={() => setLoanAmount(v => padMoney(v))} onChangeText={v => setLoanAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
                       placeholder={t.loanAmountPlaceholder} placeholderTextColor={c.faint} keyboardType="decimal-pad"
                       className="rounded-xl border border-border bg-card px-3 py-2.5 text-ink" style={{ fontSize: 16 }} />
                     <TextInput value={loanNote} onChangeText={setLoanNote} placeholder={t.loanNotePlaceholder} placeholderTextColor={c.faint}
@@ -1905,7 +1905,7 @@ export function PayrollScreen({
                 {loanFormOpen ? (
                   <View className="gap-2 mb-3 rounded-2xl border border-border-soft bg-surface p-3">
                     <Text className="text-sm font-semibold text-ink">{editingEntry ? t.loanEditTitle : showAddPayment ? t.loanPaymentNewTitle : t.loanNewTitle}</Text>
-                    <TextInput value={formatMoneyInput(loanAmount)} onChangeText={v => setLoanAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
+                    <TextInput value={formatMoneyInput(loanAmount)} onBlur={() => setLoanAmount(v => padMoney(v))} onChangeText={v => setLoanAmount(v.replace(/,/g, '').replace(/[^0-9.]/g, ''))}
                       placeholder={t.loanAmountPlaceholder} placeholderTextColor={c.faint} keyboardType="decimal-pad"
                       className="rounded-xl border border-border bg-card px-3 py-2.5 text-ink" style={{ fontSize: 16 }} />
                     <TextInput value={loanNote} onChangeText={setLoanNote} placeholder={t.loanNotePlaceholder} placeholderTextColor={c.faint}

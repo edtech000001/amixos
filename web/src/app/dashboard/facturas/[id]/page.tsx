@@ -739,6 +739,13 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
     // invoice.status (not prop presence), so the permission split lives here.
     const writeOffPath = status === 'total_loss' || invoice?.status === 'total_loss';
     if (writeOffPath ? !can.deleteInvoice(currentRole) : !can.editInvoice(currentRole)) return;
+    // Writing an invoice off drops it from owed/overdue — confirm first.
+    if (status === 'total_loss' && !(await confirm({
+      title: tInv.markTotalLoss,
+      message: tInv.totalLossConfirm.replace('{{number}}', invoice?.invoiceNumber ?? ''),
+      confirmText: tInv.markTotalLoss,
+      destructive: true,
+    }))) return;
     setUpdating(true);
     const update: any = { status };
     if (status === 'paid') update.paid_at = new Date().toISOString();
@@ -1002,6 +1009,12 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
     const token = await ensureShareToken();
     window.open(`/factura/${token}?print=1`, '_blank');
   };
+  // "View invoice": the document exactly as the client receives it (also the
+  // PDF's source) — check it before sending.
+  const onViewInvoice = async () => {
+    const token = await ensureShareToken();
+    window.open(`/factura/${token}`, '_blank');
+  };
   const onShareLink = async () => {
     const token = await ensureShareToken();
     const url = `${window.location.origin}/factura/${token}`;
@@ -1198,6 +1211,7 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
         onBack={goBack}
         onUpdateStatus={updateStatus}
         onPrint={onPrint}
+        onViewInvoice={onViewInvoice}
         onShareLink={onShareLink}
         onEdit={invoice && canEdit ? () => router.push(`/dashboard/facturas/nueva?edit=${id}`) : undefined}
         onDelete={invoice && canDelete ? () => setDeleteOpen(true) : undefined}
@@ -1366,7 +1380,7 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
                 <div className="relative flex-1">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-faint text-sm">$</span>
                   <input
-                    value={formatMoneyInput(manualRate)}
+                    value={formatMoneyInput(manualRate)} onBlur={() => setManualRate(v => padMoney(v))}
                     inputMode="decimal"
                     onChange={e => setManualRate(cleanAmount(e.target.value))}
                     placeholder={tj.new.colUnitPrice}
@@ -1532,7 +1546,7 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
                   <div className="flex items-center gap-2 rounded-2xl border border-border bg-surface px-4 py-3 focus-within:ring-2 focus-within:ring-primary">
                     <span className="text-2xl font-semibold text-faint">$</span>
                     <input
-                      value={formatMoneyInput(payAmount)}
+                      value={formatMoneyInput(payAmount)} onBlur={() => setPayAmount(v => padMoney(v))}
                       inputMode="decimal"
                       placeholder="0"
                       onChange={e => setPayAmount(e.target.value.replace(/[^0-9.]/g, ''))}

@@ -6,6 +6,7 @@
 // counterpart of the web /precios/generar page: pick a client (uses their
 // state + client prices) or a state, then share.
 
+import { pdfMargins } from '@/lib/pdfMargins';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, ScrollView, Modal as RNModal, ActivityIndicator, Platform, KeyboardAvoidingView, TextInput, Alert } from 'react-native';
 import { haptics } from '@amixos/shared/lib/haptics';
@@ -317,7 +318,7 @@ export default function FacturasPreciosPage() {
     // Bounded: a PDF render that never resolves left the button spinning for
     // good. 30s is far beyond a normal render.
     const { uri } = await Promise.race([
-      Print.printToFileAsync({ html }),
+      Print.printToFileAsync({ html, ...pdfMargins(12) }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('pdf_timeout')), 30_000)),
     ]);
     return uri;

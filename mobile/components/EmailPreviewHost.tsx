@@ -31,7 +31,7 @@ function Recipients({ label, list, onChange, addLabel }: { label: string; list: 
   const commit = () => addFrom(draft);
   return (
     <View className="flex-row items-start gap-2 border-b border-border-soft py-2">
-      <Text className="w-12 pt-2 text-sm text-faint">{label}</Text>
+      <Text className="w-16 pt-2 text-sm text-faint" numberOfLines={1}>{label}</Text>
       <View className="flex-1 flex-row flex-wrap items-center gap-1.5">
         {list.map(a => (
           <View key={a} className="flex-row items-center gap-1 rounded-full bg-surface border border-border pl-2.5 pr-1.5 py-1">
@@ -108,7 +108,7 @@ export function EmailPreviewHost() {
             <Recipients label={p.to} list={to} onChange={setTo} addLabel={p.addEmail} />
             <Recipients label={p.cc} list={cc} onChange={setCc} addLabel={p.addEmail} />
             <View className="flex-row items-center gap-2 border-b border-border-soft py-2">
-              <Text className="w-12 text-sm text-faint">{p.subject}</Text>
+              <Text className="w-16 text-sm text-faint" numberOfLines={1}>{p.subject}</Text>
               <TextInput value={subject} onChangeText={setSubject} className="flex-1 py-1.5 font-semibold text-ink" style={{ fontSize: 14 }} />
             </View>
             <TextInput

@@ -197,7 +197,8 @@ export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit,
           type="button"
           onClick={() => void sendReminder()}
           disabled={sendingReminder}
-          className="mt-3 w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-primary text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60"
+          // Amber like the card's bell — "Mark paid" stays the page's one solid blue action.
+          className="mt-3 w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-sm font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 disabled:opacity-60"
         >
           <Mail size={15} />
           {t.sendBtn}

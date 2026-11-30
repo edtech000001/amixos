@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { pdfMargins } from '@/lib/pdfMargins';
+import { WebView } from 'react-native-webview';
+import { confirm as confirmDialog } from '@amixos/shared/ui/confirmBus';
+import * as WebBrowser from 'expo-web-browser';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
 import { useDataChanged } from '@/lib/dataChanged';
@@ -6,7 +10,7 @@ import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { Alert, Share, View, Text, Pressable, ScrollView, Modal as RNModal, Linking, TextInput, KeyboardAvoidingView, Keyboard, Platform, Image, useWindowDimensions } from 'react-native';
 import { haptics } from '@amixos/shared/lib/haptics';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
-import { X, Camera, ImagePlus, ClipboardPaste, RotateCw, Check, Plus } from 'lucide-react-native';
+import { X, Camera, ImagePlus, ClipboardPaste, RotateCw, Check, Plus, Share2 } from 'lucide-react-native';
 import { hasClipboardImage, readClipboardImageToFile } from '@/lib/clipboardPhoto';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -75,7 +79,7 @@ const genToken = () => secureShareToken();
 // (e.g. INV-258643.pdf), so the shared / emailed attachment isn't the random
 // temp name expo-print assigns. Falls back to the temp uri if the copy fails.
 async function renderInvoicePdf(html: string, invoiceNumber: string): Promise<string> {
-  const { uri } = await Print.printToFileAsync({ html });
+  const { uri } = await Print.printToFileAsync({ html, ...pdfMargins(14) });
   const safe = (invoiceNumber || 'invoice').replace(/[^\w.-]+/g, '_');
   const dest = `${FileSystem.cacheDirectory}${safe}.pdf`;
   try {
@@ -252,6 +256,8 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business?.id]);
   const [shareToken, setShareToken] = useState<string | null>(null);
+  // Local PDF shown by "View invoice" (iOS full-screen viewer).
+  const [pdfPreview, setPdfPreview] = useState<string | null>(null);
   const [invoiceConfigRaw, setInvoiceConfigRaw] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -1091,6 +1097,13 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
     // invoice.status (not prop presence), so the permission split lives here.
     const writeOffPath = status === 'total_loss' || invoice?.status === 'total_loss';
     if (writeOffPath ? !can.deleteInvoice(currentRole) : !can.editInvoice(currentRole)) return;
+    // Writing an invoice off drops it from owed/overdue — confirm first.
+    if (status === 'total_loss' && !(await confirmDialog({
+      title: tInv.markTotalLoss,
+      message: tInv.totalLossConfirm.replace('{{number}}', invoice?.invoiceNumber ?? ''),
+      confirmText: tInv.markTotalLoss,
+      destructive: true,
+    }))) return;
     setUpdating(true);
     const update: any = { status };
     if (status === 'paid') update.paid_at = new Date().toISOString();
@@ -1193,6 +1206,27 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
   // single-line job prints under its job name, exactly as the screen shows it.
   const docData = () =>
     invoice ? { ...invoice, jobTitles: Object.fromEntries(attachedJobs.map(j => [j.id, j.title])) } : null;
+
+  // "View invoice": the document exactly as the client receives it, in an
+  // in-app browser — check it before sending (the Gmail preview only shows
+  // the PDF's name).
+  // "View invoice": the exact PDF that gets attached, in a full-screen viewer
+  // (iOS renders PDFs natively in a WebView). Android's WebView can't show a
+  // PDF, so there it opens in the phone's PDF app via the share sheet.
+  const viewInvoice = async () => {
+    const data = docData();
+    if (!invoice || !data) return;
+    try {
+      const vm = buildInvoiceViewModel(pdfConfig(), data, branding);
+      const uri = await renderInvoicePdf(buildInvoiceHtml(vm), invoice.invoiceNumber);
+      if (Platform.OS === 'ios') setPdfPreview(uri);
+      else await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' });
+    } catch {
+      // Couldn't render — fall back to the online invoice page.
+      const token = await ensureShareToken();
+      await WebBrowser.openBrowserAsync(`${WEB_APP_URL}/factura/${token}`);
+    }
+  };
 
   const exportPdf = async () => {
     const data = docData();
@@ -1382,6 +1416,31 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
 
   return (
     <SafeAreaView className="flex-1 bg-surface" edges={['top']}>
+      {/* "View invoice" — the generated PDF, full screen, pinch to zoom. */}
+      <RNModal visible={!!pdfPreview} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setPdfPreview(null)}>
+        <View className="flex-1 bg-surface">
+          <View className="flex-row items-center justify-between px-4 py-3 border-b border-border-soft">
+            <Pressable onPress={() => setPdfPreview(null)} hitSlop={10} accessibilityRole="button" accessibilityLabel={full.common.buttons.close} className="p-1">
+              <X size={22} color={c.ink} />
+            </Pressable>
+            <Text className="text-base font-semibold text-ink" numberOfLines={1}>{invoice?.invoiceNumber ?? ''}</Text>
+            <Pressable
+              onPress={() => { if (pdfPreview) void Sharing.shareAsync(pdfPreview, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' }); }}
+              hitSlop={10} accessibilityRole="button" accessibilityLabel="Share PDF" className="p-1">
+              <Share2 size={20} color={c.ink} />
+            </Pressable>
+          </View>
+          {pdfPreview ? (
+            <WebView
+              source={{ uri: pdfPreview }}
+              originWhitelist={['*']}
+              allowFileAccess
+              allowingReadAccessToURL={pdfPreview}
+              style={{ flex: 1, backgroundColor: c.surface }}
+            />
+          ) : null}
+        </View>
+      </RNModal>
       <InvoiceDetailScreen
         refreshControl={pull.control}
         loading={loading}
@@ -1398,6 +1457,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
         onBack={embedded ? undefined : goBack}
         onUpdateStatus={updateStatus}
         onPrint={invoice ? exportPdf : undefined}
+        onViewInvoice={invoice ? () => void viewInvoice() : undefined}
         onShareLink={invoice ? shareLink : undefined}
         onEdit={invoice && canEdit ? () => (onEditInPane ? onEditInPane() : (embedded ? router.push : router.replace)(`${sectionBase}/nueva?edit=${id}` as never)) : undefined}
         onDelete={invoice && canDelete ? confirmDelete : undefined}
@@ -1568,7 +1628,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
               <View className="flex-1 relative justify-center">
                 <Text className="absolute left-3 z-10 text-faint">$</Text>
                 <TextInput
-                  value={formatMoneyInput(manualRate)}
+                  value={formatMoneyInput(manualRate)} onBlur={() => setManualRate(v => padMoney(v))}
                   onChangeText={v => setManualRate(cleanAmount(v))}
                   keyboardType="decimal-pad"
                   placeholder={tj.new.colUnitPrice}
@@ -1766,7 +1826,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
                   <View className="flex-row items-center bg-surface border border-border rounded-2xl px-4 py-3">
                     <Text className="text-2xl font-semibold text-faint mr-1.5">$</Text>
                     <TextInput
-                      value={formatMoneyInput(payAmount)}
+                      value={formatMoneyInput(payAmount)} onBlur={() => setPayAmount(v => padMoney(v))}
                       onChangeText={v => setPayAmount(v.replace(/[^0-9.]/g, ''))}
                       keyboardType="decimal-pad"
                       placeholder="0"

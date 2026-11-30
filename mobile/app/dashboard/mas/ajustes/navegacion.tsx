@@ -17,6 +17,7 @@ import {
 } from '@/lib/dockApps';
 import { useDockApps } from '@/lib/useDockApps';
 import { useSettingsEmbedded } from '@/components/SettingsPageWrapper';
+import { SplitViewPrefCard } from '@/components/SplitViewPrefCard';
 
 export default function NavegacionSettings() {
   const router = useRouter();
@@ -102,6 +103,9 @@ export default function NavegacionSettings() {
       <ScrollView contentContainerClassName="px-6 pt-2 pb-36">
         <Text className="text-2xl font-bold text-ink mb-1">{t.title}</Text>
         <Text className="text-sm text-muted mb-2">{t.intro.replace('{{max}}', maxLabel)}</Text>
+
+        {/* Split view on/off (wide screens only — renders nothing on phones). */}
+        <View className="mb-3 mt-2"><SplitViewPrefCard /></View>
 
         {msg ? (
           <View className="mb-3 rounded-xl bg-amber-500/10 border border-amber-100 px-4 py-2.5">

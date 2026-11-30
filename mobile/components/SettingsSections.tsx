@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { invalidateGmailSender } from '@amixos/shared/lib/gmailSend';
-import { View, Text, Pressable, Alert, TextInput, Image, Modal as RNModal, Linking, Platform } from 'react-native';
+import { View, Text, Pressable, Alert, TextInput, Image, Modal as RNModal, Linking, Platform, useWindowDimensions } from 'react-native';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
 import { WEB_APP_URL } from '@/lib/webUrl';
 import * as ImagePicker from 'expo-image-picker';

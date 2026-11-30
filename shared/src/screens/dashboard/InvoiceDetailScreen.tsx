@@ -204,6 +204,8 @@ export interface InvoiceDetailScreenProps {
    *  original sent date stay put. Without it the only way to email again was
    *  Undo sent → Send, which wipes sent_at (the "sent 31d ago" history). */
   onResendInvoice?: () => void;
+  /** Opens the generated invoice (as the client receives it). */
+  onViewInvoice?: () => void;
   /** Recorded payments (partial or full). Rendered under the totals. */
   payments?: InvoicePaymentRow[];
   /** Open the record-payment sheet. Falls back to onUpdateStatus('paid'). */
@@ -297,6 +299,7 @@ export function InvoiceDetailScreen({
   jobBusy,
   onSendInvoice,
   onResendInvoice,
+  onViewInvoice,
   payments = [],
   onRecordPayment,
   onEditPayment,
@@ -811,68 +814,58 @@ export function InvoiceDetailScreen({
         </View>
       </View>
 
-      {/* Primary actions — draft: Send + Mark sent (no email) · sent: Mark paid + Undo */}
-      {invoice.status === 'draft' && canEdit ? (
-        <View className="gap-2.5 mb-4">
-          {onSendInvoice ? (
-            <PressableScale scaleTo={0.97} onPress={onSendInvoice} disabled={updating} className="flex-row items-center justify-center gap-2 bg-primary py-3.5 rounded-2xl active:opacity-90">
-              <Send size={16} color="#FFFFFF" />
-              <Text className="text-white font-semibold">{tInv.sendInvoice}</Text>
-            </PressableScale>
-          ) : null}
-          <Pressable onPress={() => onUpdateStatus('sent')} disabled={updating} className="flex-row items-center justify-center gap-2 border border-border bg-card py-3.5 rounded-2xl active:bg-surface">
-            <CheckCircle size={16} color={c.ink} />
-            <Text className="text-ink font-semibold">{tInv.markSent}</Text>
-          </Pressable>
-        </View>
-      ) : null}
-      {sentLike && (canEdit || canWriteOff) ? (
-        <View className="gap-2.5 mb-4">
-          {canEdit ? (
-            <Pressable onPress={() => (onRecordPayment ? onRecordPayment() : onUpdateStatus('paid'))} disabled={updating} className="flex-row items-center justify-center gap-2 bg-primary py-3.5 rounded-2xl active:opacity-90">
-              <CheckCircle size={16} color="#FFFFFF" />
-              <Text className="text-white font-semibold">{paidSoFar > 0 ? tInv.payments.recordBtn : tInv.markPaid}</Text>
-            </Pressable>
-          ) : null}
-          {canEdit && onResendInvoice ? (
-            <Pressable onPress={onResendInvoice} disabled={updating} className="flex-row items-center justify-center gap-2 border border-border bg-card py-3.5 rounded-2xl active:bg-surface">
-              <Send size={16} color={c.ink} />
-              <Text className="text-ink font-semibold">{tInv.resendInvoice}</Text>
-            </Pressable>
-          ) : null}
-          {canEdit ? (
-            <Pressable onPress={() => onUpdateStatus('draft')} disabled={updating} className="flex-row items-center justify-center gap-2 border border-border bg-card py-3.5 rounded-2xl active:bg-surface">
-              <Undo2 size={16} color={c.muted} />
-              <Text className="text-muted font-semibold">{tInv.undoSent}</Text>
-            </Pressable>
-          ) : null}
-          {/* Write-off: an invoice the client will never pay. Drops out of overdue. */}
-          {canWriteOff ? (
-            <Pressable onPress={() => onUpdateStatus('total_loss')} disabled={updating} className="flex-row items-center justify-center gap-2 py-2 rounded-2xl active:opacity-70">
-              <Ban size={15} color={c.muted} />
-              <Text className="text-muted font-semibold text-sm">{tInv.markTotalLoss}</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-      {invoice.status === 'total_loss' && canWriteOff ? (
-        <Pressable onPress={() => onUpdateStatus('sent')} disabled={updating} className="flex-row items-center justify-center gap-2 border border-border bg-card py-3.5 rounded-2xl active:bg-surface mb-4">
-          <Undo2 size={16} color={c.muted} />
-          <Text className="text-muted font-semibold">{tInv.reinstateInvoice}</Text>
-        </Pressable>
-      ) : null}
-      {invoice.status === 'paid' && canEdit && onResendInvoice ? (
-        <Pressable onPress={onResendInvoice} disabled={updating} className="flex-row items-center justify-center gap-2 border border-border bg-card py-3.5 rounded-2xl active:bg-surface mb-2.5">
-          <Send size={16} color={c.ink} />
-          <Text className="text-ink font-semibold">{tInv.resendInvoice}</Text>
-        </Pressable>
-      ) : null}
-      {invoice.status === 'paid' && onUndoPaid && canEdit ? (
-        <Pressable onPress={onUndoPaid} disabled={updating} className="flex-row items-center justify-center gap-2 border border-border bg-card py-3.5 rounded-2xl active:bg-surface mb-4">
-          <Undo2 size={16} color={c.muted} />
-          <Text className="text-muted font-semibold">{tInv.payments.undoPaid}</Text>
-        </Pressable>
-      ) : null}
+      {/* Actions — one full-width primary per status, the rest in a 2-column
+         grid (an odd last button grows to the full width). */}
+      {(() => {
+        type Act = { key: string; label: string; Icon: typeof Send; onPress: () => void; muted?: boolean };
+        let primary: Act | null = null;
+        const grid: Act[] = [];
+        const view: Act | null = onViewInvoice ? { key: 'view', label: tInv.previewBtn, Icon: Eye, onPress: onViewInvoice } : null;
+        if (invoice.status === 'draft') {
+          if (canEdit && onSendInvoice) primary = { key: 'send', label: tInv.sendInvoice, Icon: Send, onPress: onSendInvoice };
+          if (view) grid.push(view);
+          if (canEdit) grid.push({ key: 'markSent', label: tInv.markSent, Icon: CheckCircle, onPress: () => onUpdateStatus('sent') });
+        } else if (sentLike) {
+          if (canEdit) primary = { key: 'paid', label: paidSoFar > 0 ? tInv.payments.recordBtn : tInv.markPaid, Icon: CheckCircle, onPress: () => (onRecordPayment ? onRecordPayment() : onUpdateStatus('paid')) };
+          if (canEdit && onResendInvoice) grid.push({ key: 'resend', label: tInv.resendInvoice, Icon: Send, onPress: onResendInvoice });
+          if (view) grid.push(view);
+          if (canEdit) grid.push({ key: 'unsent', label: tInv.undoSent, Icon: Undo2, onPress: () => onUpdateStatus('draft'), muted: true });
+          // Write-off: an invoice the client will never pay. Drops out of overdue.
+          if (canWriteOff) grid.push({ key: 'loss', label: tInv.markTotalLoss, Icon: Ban, onPress: () => onUpdateStatus('total_loss'), muted: true });
+        } else if (invoice.status === 'total_loss') {
+          if (canWriteOff) grid.push({ key: 'reinstate', label: tInv.reinstateInvoice, Icon: Undo2, onPress: () => onUpdateStatus('sent'), muted: true });
+          if (view) grid.push(view);
+        } else if (invoice.status === 'paid') {
+          if (canEdit && onResendInvoice) grid.push({ key: 'resend', label: tInv.resendInvoice, Icon: Send, onPress: onResendInvoice });
+          if (view) grid.push(view);
+          if (canEdit && onUndoPaid) grid.push({ key: 'undoPaid', label: tInv.payments.undoPaid, Icon: Undo2, onPress: onUndoPaid, muted: true });
+        } else if (view) {
+          grid.push(view);
+        }
+        if (!primary && !grid.length) return null;
+        return (
+          <View className="gap-2.5 mb-4">
+            {primary ? (
+              <PressableScale scaleTo={0.97} onPress={primary.onPress} disabled={updating} className="flex-row items-center justify-center gap-2 bg-primary py-3.5 rounded-2xl active:opacity-90">
+                <primary.Icon size={16} color="#FFFFFF" />
+                <Text className="text-white font-semibold">{primary.label}</Text>
+              </PressableScale>
+            ) : null}
+            {grid.length ? (
+              <View className="flex-row flex-wrap gap-2.5">
+                {grid.map(g => (
+                  <Pressable key={g.key} onPress={g.onPress} disabled={updating}
+                    className="flex-row items-center justify-center gap-2 border border-border bg-card py-3.5 px-2 rounded-2xl active:bg-surface"
+                    style={{ flexBasis: '45%', flexGrow: 1 }}>
+                    <g.Icon size={16} color={g.muted ? c.muted : c.ink} />
+                    <Text className={`font-semibold ${g.muted ? 'text-muted' : 'text-ink'}`} numberOfLines={1}>{g.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        );
+      })()}
 
       {footerSlot}
 

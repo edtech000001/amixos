@@ -199,6 +199,8 @@ export interface InvoiceDetailScreenProps {
    *  original sent date stay put. Without it the only way to email again was
    *  Undo sent → Send, which wipes sent_at (the "sent 31d ago" history). */
   onResendInvoice?: () => void;
+  /** Opens the generated invoice (as the client receives it). */
+  onViewInvoice?: () => void;
   /** Recorded payments (partial or full). Rendered under the totals. */
   payments?: InvoicePaymentRow[];
   /** Open the record-payment dialog. Falls back to onUpdateStatus('paid'). */
@@ -291,6 +293,7 @@ export function InvoiceDetailScreen({
   jobBusy,
   onSendInvoice,
   onResendInvoice,
+  onViewInvoice,
   payments = [],
   onRecordPayment,
   onEditPayment,
@@ -842,7 +845,7 @@ export function InvoiceDetailScreen({
                         {li.excluded ? <EyeOff size={14} /> : <Eye size={14} />}
                       </button>
                     ) : null}
-                    <p className={`text-sm font-semibold w-24 text-right ${li.excluded ? 'text-faint line-through' : 'text-ink'} tabular-nums`}>{fmt(q * r)}</p>
+                    <p className={`text-sm font-semibold min-w-[6rem] text-right [overflow-wrap:anywhere] ${li.excluded ? 'text-faint line-through' : 'text-ink'} tabular-nums`}>{fmt(q * r)}</p>
                   </div>
                 </div>
               );
@@ -903,63 +906,56 @@ export function InvoiceDetailScreen({
           </div>
         </div>
 
-        {/* Primary actions — draft: Send + Mark sent (no email) · sent: Mark paid + Undo */}
-        {invoice.status === 'draft' && canEdit ? (
-          <div className="flex flex-col gap-2">
-            {onSendInvoice ? (
-              <Tooltip tip="sendInvoice" labelled>
-                <button onClick={onSendInvoice} disabled={updating} className="flex items-center justify-center gap-2 bg-primary text-white py-3 rounded-2xl font-semibold hover:opacity-90 disabled:opacity-60">
-                  <Send size={16} /> {tInv.sendInvoice}
-                </button>
-              </Tooltip>
-            ) : null}
-            <button onClick={() => onUpdateStatus('sent')} disabled={updating} className="flex items-center justify-center gap-2 border border-border bg-card text-ink py-3 rounded-2xl font-semibold hover:bg-surface disabled:opacity-60">
-              <CheckCircle size={16} /> {tInv.markSent}
+        {/* Actions — one full-width primary per status, the rest in a 2-column
+            grid (an odd last button spans both columns). */}
+        {(() => {
+          type Act = { key: string; label: string; Icon: typeof Send; onClick: () => void; muted?: boolean; tip?: 'sendInvoice' | 'resendInvoice' };
+          let primary: Act | null = null;
+          const grid: Act[] = [];
+          const view: Act | null = onViewInvoice ? { key: 'view', label: tInv.previewBtn, Icon: Eye, onClick: onViewInvoice } : null;
+          if (invoice.status === 'draft') {
+            if (canEdit && onSendInvoice) primary = { key: 'send', label: tInv.sendInvoice, Icon: Send, onClick: onSendInvoice, tip: 'sendInvoice' };
+            if (view) grid.push(view);
+            if (canEdit) grid.push({ key: 'markSent', label: tInv.markSent, Icon: CheckCircle, onClick: () => onUpdateStatus('sent') });
+          } else if (sentLike) {
+            if (canEdit) primary = { key: 'paid', label: paidSoFar > 0 ? tInv.payments.recordBtn : tInv.markPaid, Icon: CheckCircle, onClick: () => (onRecordPayment ? onRecordPayment() : onUpdateStatus('paid')) };
+            if (canEdit && onResendInvoice) grid.push({ key: 'resend', label: tInv.resendInvoice, Icon: Send, onClick: onResendInvoice, tip: 'resendInvoice' });
+            if (view) grid.push(view);
+            if (canEdit) grid.push({ key: 'unsent', label: tInv.undoSent, Icon: Undo2, onClick: () => onUpdateStatus('draft'), muted: true });
+            // Write-off: an invoice the client will never pay. Drops out of overdue.
+            if (canWriteOff) grid.push({ key: 'loss', label: tInv.markTotalLoss, Icon: Ban, onClick: () => onUpdateStatus('total_loss'), muted: true });
+          } else if (invoice.status === 'total_loss') {
+            if (canWriteOff) grid.push({ key: 'reinstate', label: tInv.reinstateInvoice, Icon: Undo2, onClick: () => onUpdateStatus('sent'), muted: true });
+            if (view) grid.push(view);
+          } else if (invoice.status === 'paid') {
+            if (canEdit && onResendInvoice) grid.push({ key: 'resend', label: tInv.resendInvoice, Icon: Send, onClick: onResendInvoice });
+            if (view) grid.push(view);
+            if (canEdit && onUndoPaid) grid.push({ key: 'undoPaid', label: tInv.payments.undoPaid, Icon: Undo2, onClick: onUndoPaid, muted: true });
+          } else if (view) {
+            grid.push(view);
+          }
+          if (!primary && !grid.length) return null;
+          const primaryBtn = primary ? (
+            <button onClick={primary.onClick} disabled={updating} className="w-full flex items-center justify-center gap-2 bg-primary text-white py-3 rounded-2xl font-semibold hover:opacity-90 disabled:opacity-60">
+              <primary.Icon size={16} /> {primary.label}
             </button>
-          </div>
-        ) : null}
-        {sentLike && (canEdit || canWriteOff) ? (
-          <div className="flex flex-col gap-2">
-            {canEdit ? (
-              <button onClick={() => (onRecordPayment ? onRecordPayment() : onUpdateStatus('paid'))} disabled={updating} className="flex items-center justify-center gap-2 bg-primary text-white py-3 rounded-2xl font-semibold hover:opacity-90 disabled:opacity-60">
-                <CheckCircle size={16} /> {paidSoFar > 0 ? tInv.payments.recordBtn : tInv.markPaid}
-              </button>
-            ) : null}
-            {canEdit && onResendInvoice ? (
-              <Tooltip tip="resendInvoice" labelled>
-                <button onClick={onResendInvoice} disabled={updating} className="w-full flex items-center justify-center gap-2 border border-border bg-card text-ink py-3 rounded-2xl font-semibold hover:bg-surface disabled:opacity-60">
-                  <Send size={16} /> {tInv.resendInvoice}
-                </button>
-              </Tooltip>
-            ) : null}
-            {canEdit ? (
-              <button onClick={() => onUpdateStatus('draft')} disabled={updating} className="flex items-center justify-center gap-2 border border-border bg-card text-muted py-3 rounded-2xl font-semibold hover:bg-surface disabled:opacity-60">
-                <Undo2 size={16} /> {tInv.undoSent}
-              </button>
-            ) : null}
-            {/* Write-off: an invoice the client will never pay. Drops out of overdue. */}
-            {canWriteOff ? (
-              <button onClick={() => onUpdateStatus('total_loss')} disabled={updating} className="flex items-center justify-center gap-2 text-muted py-2 rounded-2xl font-semibold text-sm hover:opacity-70 disabled:opacity-60">
-                <Ban size={15} /> {tInv.markTotalLoss}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        {invoice.status === 'total_loss' && canWriteOff ? (
-          <button onClick={() => onUpdateStatus('sent')} disabled={updating} className="w-full flex items-center justify-center gap-2 border border-border bg-card text-muted py-3 rounded-2xl font-semibold hover:bg-surface disabled:opacity-60">
-            <Undo2 size={16} /> {tInv.reinstateInvoice}
-          </button>
-        ) : null}
-        {invoice.status === 'paid' && canEdit && onResendInvoice ? (
-          <button onClick={onResendInvoice} disabled={updating} className="w-full flex items-center justify-center gap-2 border border-border bg-card text-ink py-3 rounded-2xl font-semibold hover:bg-surface disabled:opacity-60">
-            <Send size={16} /> {tInv.resendInvoice}
-          </button>
-        ) : null}
-        {invoice.status === 'paid' && onUndoPaid && canEdit ? (
-          <button onClick={onUndoPaid} disabled={updating} className="flex items-center justify-center gap-2 border border-border bg-card text-muted py-3 rounded-2xl font-semibold hover:bg-surface disabled:opacity-60">
-            <Undo2 size={16} /> {tInv.payments.undoPaid}
-          </button>
-        ) : null}
+          ) : null;
+          return (
+            <div className="flex flex-col gap-2">
+              {primary?.tip ? <Tooltip tip={primary.tip} labelled>{primaryBtn}</Tooltip> : primaryBtn}
+              {grid.length ? (
+                <div className="grid grid-cols-2 gap-2">
+                  {grid.map((g, i) => (
+                    <button key={g.key} onClick={g.onClick} disabled={updating}
+                      className={`flex items-center justify-center gap-2 border border-border bg-card py-3 px-2 rounded-2xl font-semibold hover:bg-surface disabled:opacity-60 min-w-0 ${g.muted ? 'text-muted' : 'text-ink'} ${grid.length % 2 === 1 && i === grid.length - 1 ? 'col-span-2' : ''}`}>
+                      <g.Icon size={16} className="shrink-0" /> <span className="truncate">{g.label}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          );
+        })()}
 
         {/* Last edited — bottom of the page. */}
         {invoice.updatedAt && invoice.updatedAt !== invoice.createdAt ? (
