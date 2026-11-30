@@ -20,9 +20,12 @@ import {
   type ClientContactRow,
   type ParentClientRef,
   type OAuthCreds,
+  obtainAccessToken,
 } from '../lib/googleSync';
 import { fetchAll } from '../lib/supabaseFetch';
 import { rlsClient } from '../lib/supabaseRls';
+import { buildMime, hasLineBreak, toBase64Url } from '../lib/mime';
+import { htmlToPdf } from '../lib/pdf';
 
 // Default contact group name Amixos creates / uses on the user's Google
 // account if they haven't picked one explicitly. Keeps synced contacts
@@ -44,11 +47,28 @@ googleSyncRouter.use(googleSyncLimiter);
 async function loadCreds(userId: string, businessId: string): Promise<OAuthCreds | null> {
   const { data } = await supabase
     .from('user_oauth_credentials')
-    .select('user_id, business_id, refresh_token, client_id, enabled, contact_group_id')
+    // '*': the 286 columns (scopes, google_email, contacts_sync) when present,
+    // without breaking before that migration runs.
+    .select('*')
     .eq('user_id', userId)
     .eq('business_id', businessId)
     .maybeSingle();
   return (data as OAuthCreds | null) ?? null;
+}
+
+export const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+/** Contacts sync is on: connected, not "reconnect needed", and not a Gmail-only connection (286). */
+const contactsOn = (c: OAuthCreds) => c.enabled && c.contacts_sync !== false;
+export const gmailOn = (c: OAuthCreds) => c.enabled && (c.scopes ?? []).includes(GMAIL_SEND_SCOPE);
+
+/** The connected account's address, for "Sending from …" and the email From. */
+async function fetchGoogleEmail(accessToken: string): Promise<string | null> {
+  try {
+    const r = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { email?: string };
+    return typeof j.email === 'string' ? j.email : null;
+  } catch { return null; }
 }
 
 // Membership gate. The service-role `supabase` client bypasses RLS, so every
@@ -64,6 +84,27 @@ async function requireMembership(userId: string, businessId: string): Promise<bo
     .eq('business_id', businessId)
     .maybeSingle();
   return !!data;
+}
+
+
+/** Upsert the credential row; retries without the 286 columns if that
+ *  migration hasn't run yet (connecting must never break over them). */
+async function saveCreds(row: Record<string, unknown>) {
+  const r = await supabase.from('user_oauth_credentials').upsert(row);
+  if (r.error && /google_email|contacts_sync/.test(r.error.message)) {
+    const { google_email: _e, contacts_sync: _c, ...legacy } = row;
+    return supabase.from('user_oauth_credentials').upsert(legacy);
+  }
+  return r;
+}
+
+/** Store the connected Gmail address (best-effort). */
+async function saveGoogleEmail(userId: string, businessId: string, accessToken: string) {
+  const email = await fetchGoogleEmail(accessToken);
+  if (email) {
+    await supabase.from('user_oauth_credentials').update({ google_email: email })
+      .eq('user_id', userId).eq('business_id', businessId);
+  }
 }
 
 /**
@@ -158,9 +199,12 @@ googleSyncRouter.post('/exchange-code', async (req: AuthRequest, res) => {
   }
 
   // Store the credential, same shape as /connect would.
-  const { error } = await supabase
-    .from('user_oauth_credentials')
-    .upsert({
+  // Gmail-only connect (Ajustes → "Send emails from Gmail") must not turn on
+  // Contacts sync for someone who never asked for it; an existing connection
+  // keeps its setting.
+  const prior = await loadCreds(userId, business_id);
+  const contactsSync = req.body?.features === 'gmail' ? (prior ? prior.contacts_sync !== false : false) : true;
+  const { error } = await saveCreds({
       user_id: userId,
       business_id,
       provider: 'google',
@@ -170,6 +214,7 @@ googleSyncRouter.post('/exchange-code', async (req: AuthRequest, res) => {
       enabled: true,
       contact_group_id: null,
       last_sync_error: null,
+      contacts_sync: contactsSync,
       updated_at: new Date().toISOString(),
     });
   if (error) {
@@ -180,7 +225,7 @@ googleSyncRouter.post('/exchange-code', async (req: AuthRequest, res) => {
   let resolvedGroupId: string | null = null;
   let resolvedGroupName: string | null = null;
   const creds = await loadCreds(userId, business_id);
-  if (creds) {
+  if (creds && contactsSync) {
     const group = await findOrCreateContactGroup(creds, DEFAULT_GROUP_NAME);
     if (group) {
       resolvedGroupId = group.id;
@@ -196,6 +241,8 @@ googleSyncRouter.post('/exchange-code', async (req: AuthRequest, res) => {
         .eq('business_id', business_id);
     }
   }
+
+  if (tokens.access_token) await saveGoogleEmail(userId, business_id, tokens.access_token);
 
   return res.json({
     success: true,
@@ -236,9 +283,12 @@ googleSyncRouter.post('/connect', async (req: AuthRequest, res) => {
     return res.status(403).json({ success: false, message: 'forbidden' });
   }
 
-  const { error } = await supabase
-    .from('user_oauth_credentials')
-    .upsert({
+  // Gmail-only connect (Ajustes → "Send emails from Gmail") must not turn on
+  // Contacts sync for someone who never asked for it; an existing connection
+  // keeps its setting.
+  const prior = await loadCreds(userId, business_id);
+  const contactsSync = req.body?.features === 'gmail' ? (prior ? prior.contacts_sync !== false : false) : true;
+  const { error } = await saveCreds({
       user_id: userId,
       business_id,
       provider: 'google',
@@ -248,6 +298,7 @@ googleSyncRouter.post('/connect', async (req: AuthRequest, res) => {
       enabled: true,
       contact_group_id: typeof contact_group_id === 'string' ? contact_group_id : null,
       last_sync_error: null,
+      contacts_sync: contactsSync,
       updated_at: new Date().toISOString(),
     });
   if (error) {
@@ -257,7 +308,7 @@ googleSyncRouter.post('/connect', async (req: AuthRequest, res) => {
   // Auto-create (or find) the "Amixos" group as the default sync target.
   let resolvedGroupId: string | null = typeof contact_group_id === 'string' ? contact_group_id : null;
   let resolvedGroupName: string | null = null;
-  if (!resolvedGroupId) {
+  if (!resolvedGroupId && contactsSync) {
     const creds = await loadCreds(userId, business_id);
     if (creds) {
       const group = await findOrCreateContactGroup(creds, DEFAULT_GROUP_NAME);
@@ -275,6 +326,13 @@ googleSyncRouter.post('/connect', async (req: AuthRequest, res) => {
           .eq('business_id', business_id);
       }
     }
+  }
+
+  // Mobile hands us only the refresh token — mint an access token to read the address.
+  const fresh = await loadCreds(userId, business_id);
+  if (fresh) {
+    const t = await obtainAccessToken(fresh);
+    if ('token' in t) await saveGoogleEmail(userId, business_id, t.token);
   }
 
   return res.json({
@@ -300,7 +358,7 @@ googleSyncRouter.get('/status', async (req: AuthRequest, res) => {
 
   const { data } = await supabase
     .from('user_oauth_credentials')
-    .select('enabled, contact_group_id, contact_group_name, last_sync_at, last_sync_error')
+    .select('*') // '*': 286 columns when present
     .eq('user_id', userId)
     .eq('business_id', businessId)
     .maybeSingle();
@@ -318,6 +376,13 @@ googleSyncRouter.get('/status', async (req: AuthRequest, res) => {
       contactGroupName: data.contact_group_name,
       lastSyncAt: data.last_sync_at,
       lastSyncError: data.last_sync_error,
+      // Gmail sending (286): allowed when the token carries gmail.send.
+      gmailSend: gmailOn(data as OAuthCreds),
+      googleEmail: (data as OAuthCreds).google_email ?? null,
+      contactsSync: (data as OAuthCreds).contacts_sync !== false,
+      // Gmail-only connections lack the Contacts scope — the "Sync contacts"
+      // switch then runs the Contacts connect instead of just flipping the flag.
+      contactsScope: ((data as OAuthCreds).scopes ?? []).includes('https://www.googleapis.com/auth/contacts'),
     },
   });
 });
@@ -424,7 +489,7 @@ googleSyncRouter.post('/backfill', async (req: AuthRequest, res) => {
   }
 
   const creds = await loadCreds(userId, businessId);
-  if (!creds || !creds.enabled) {
+  if (!creds || !contactsOn(creds)) {
     return res.status(400).json({ success: false, message: 'not_connected' });
   }
 
@@ -799,7 +864,7 @@ googleSyncRouter.post('/contact', async (req: AuthRequest, res) => {
   // Per-business sync: load the creds for the business this client belongs
   // to. If that business isn't connected, silently skip.
   const creds = await loadCreds(userId, clientRow.business_id);
-  if (!creds || !creds.enabled) {
+  if (!creds || !contactsOn(creds)) {
     return res.json({ success: true, data: { skipped: 'sync_disabled' } });
   }
 
@@ -869,7 +934,7 @@ googleSyncRouter.post('/contact/delete-orphan', async (req: AuthRequest, res) =>
   }
 
   const creds = await loadCreds(userId, businessId);
-  if (!creds || !creds.enabled) {
+  if (!creds || !contactsOn(creds)) {
     return res.json({ success: true, data: { skipped: 'sync_disabled' } });
   }
 
@@ -930,7 +995,7 @@ googleSyncRouter.post('/client-contact', async (req: AuthRequest, res) => {
 
   // Per-business sync: load the creds for THIS contact's business.
   const creds = await loadCreds(userId, row.business_id);
-  if (!creds || !creds.enabled) {
+  if (!creds || !contactsOn(creds)) {
     return res.json({ success: true, data: { skipped: 'sync_disabled' } });
   }
 
@@ -945,4 +1010,127 @@ googleSyncRouter.post('/client-contact', async (req: AuthRequest, res) => {
   // action === 'delete'
   const result = await deleteClientContactGoogleContact(row, creds);
   return res.json({ success: true, data: result });
+});
+
+// ── Gmail sending (migration 286) ───────────────────────────────────────────
+// Invoices, proposals and payment reminders go out FROM the user's own Gmail
+// (shows in their Sent folder; replies come to them). The app builds the text
+// and the document HTML (shared template); we render the PDF and hand the MIME
+// message to Gmail. Nothing is stored — the app logs the send after success.
+
+const EMAIL_RE = /^[^\s@,;<>"()]+@[^\s@,;<>"()]+\.[^\s@,;<>"()]+$/;
+const MAX_RECIPIENTS = 20;
+
+/**
+ * POST /api/v1/google-sync/send-email
+ * Body: { business_id, to: string[], cc?: string[], subject, body,
+ *         attachment?: { filename, html } }
+ * Errors: gmail_not_connected (no gmail.send scope) · reconnect_required ·
+ *         pdf_failed · send_failed — the app offers "use my mail app" on any.
+ */
+googleSyncRouter.post('/send-email', async (req: AuthRequest, res) => {
+  const userId = req.user?.id;
+  if (!userId) return res.status(401).json({ success: false, message: 'Unauthenticated' });
+
+  const { business_id, to, cc, subject, body, attachment } = req.body ?? {};
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean) : []);
+  const toList = list(to);
+  const ccList = list(cc);
+  const bad = (message: string) => res.status(400).json({ success: false, message });
+  if (!business_id || typeof business_id !== 'string') return bad('business_id required');
+  if (!toList.length) return bad('to required');
+  if (toList.length + ccList.length > MAX_RECIPIENTS) return bad('too_many_recipients');
+  if ([...toList, ...ccList].some(a => !EMAIL_RE.test(a) || hasLineBreak(a))) return bad('invalid_address');
+  if (typeof subject !== 'string' || !subject.trim() || subject.length > 300 || hasLineBreak(subject)) return bad('invalid_subject');
+  if (typeof body !== 'string' || body.length > 20_000) return bad('invalid_body');
+  if (attachment != null && (typeof attachment !== 'object'
+    || typeof attachment.html !== 'string' || attachment.html.length > 2_500_000
+    || typeof attachment.filename !== 'string' || !attachment.filename.trim() || attachment.filename.length > 120)) {
+    return bad('invalid_attachment');
+  }
+
+  if (!(await requireMembership(userId, business_id))) {
+    return res.status(403).json({ success: false, message: 'forbidden' });
+  }
+  const creds = await loadCreds(userId, business_id);
+  if (!creds || !gmailOn(creds)) return res.status(409).json({ success: false, message: 'gmail_not_connected' });
+
+  const tok = await obtainAccessToken(creds);
+  if (!('token' in tok)) {
+    return res.status(tok.error === 'reconnect_required' ? 409 : 503).json({ success: false, message: tok.error });
+  }
+  let from = creds.google_email ?? null;
+  if (!from) {
+    from = await fetchGoogleEmail(tok.token);
+    if (from) await saveGoogleEmail(userId, business_id, tok.token);
+  }
+  if (!from) return res.status(503).json({ success: false, message: 'send_failed' });
+
+  // Display name = the business, so the client sees "Champion Built LLC <me@gmail.com>".
+  const { data: biz } = await supabase.from('businesses').select('name').eq('id', business_id).maybeSingle();
+
+  let pdf: Buffer | null = null;
+  if (attachment) {
+    try {
+      pdf = await htmlToPdf(attachment.html);
+    } catch (e) {
+      console.error('[send-email] pdf render failed', e);
+      return res.status(500).json({ success: false, message: 'pdf_failed' });
+    }
+  }
+  const filename = attachment ? (attachment.filename.toLowerCase().endsWith('.pdf') ? attachment.filename : `${attachment.filename}.pdf`) : '';
+  const raw = buildMime({
+    from,
+    fromName: (biz as { name?: string } | null)?.name ?? null,
+    to: toList,
+    cc: ccList,
+    subject: subject.trim(),
+    body,
+    attachment: pdf ? { filename, content: pdf } : null,
+  });
+
+  const gm = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tok.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ raw: toBase64Url(raw) }),
+  }).catch(() => null);
+  if (!gm || !gm.ok) {
+    const detail = gm ? await gm.text().catch(() => '') : 'network';
+    console.error('[send-email] gmail send failed', gm?.status, detail.slice(0, 300));
+    // 403 insufficient scope = the grant lost gmail.send → reconnect.
+    const scopeGone = gm?.status === 403 && /insufficient/i.test(detail);
+    return res.status(scopeGone ? 409 : 502).json({ success: false, message: scopeGone ? 'gmail_not_connected' : 'send_failed' });
+  }
+  const sent = (await gm.json().catch(() => ({}))) as { id?: string };
+  return res.json({ success: true, data: { messageId: sent.id ?? null, from } });
+});
+
+/**
+ * PATCH /api/v1/google-sync/contacts-sync
+ * Body: { business_id, enabled: boolean } — the "Sync contacts" switch.
+ */
+googleSyncRouter.patch('/contacts-sync', async (req: AuthRequest, res) => {
+  const userId = req.user?.id;
+  if (!userId) return res.status(401).json({ success: false, message: 'Unauthenticated' });
+  const { business_id, enabled } = req.body ?? {};
+  if (!business_id || typeof business_id !== 'string' || typeof enabled !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'business_id and enabled required' });
+  }
+  const { error } = await supabase.from('user_oauth_credentials')
+    .update({ contacts_sync: enabled, updated_at: new Date().toISOString() })
+    .eq('user_id', userId).eq('business_id', business_id);
+  if (error) return res.status(500).json({ success: false, message: error.message });
+  // Turning it on after a Gmail-only connect: make sure the "Amixos" group exists.
+  if (enabled) {
+    const creds = await loadCreds(userId, business_id);
+    if (creds && !creds.contact_group_id) {
+      const group = await findOrCreateContactGroup(creds, DEFAULT_GROUP_NAME);
+      if (group) {
+        await supabase.from('user_oauth_credentials')
+          .update({ contact_group_id: group.id, contact_group_name: group.name })
+          .eq('user_id', userId).eq('business_id', business_id);
+      }
+    }
+  }
+  return res.json({ success: true });
 });

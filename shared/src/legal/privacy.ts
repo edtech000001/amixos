@@ -8,8 +8,8 @@
 import type { LegalDoc } from './types';
 
 const ENTITY = 'Prime Solutions LLC';
-const UPDATED_ES = 'Última actualización: 30 de septiembre de 2026';
-const UPDATED_EN = 'Last updated: September 30, 2026';
+const UPDATED_ES = 'Última actualización: 30 de noviembre de 2026';
+const UPDATED_EN = 'Last updated: November 30, 2026';
 
 export const privacyPolicy: LegalDoc = {
   es: {
@@ -63,6 +63,8 @@ export const privacyPolicy: LegalDoc = {
           '- **Stripe** — cobro de suscripciones. Los datos de tu tarjeta se los das directamente a Stripe; **nosotros nunca los vemos ni los guardamos**.',
           '- **Google Maps** — mapas y geocodificación de direcciones si usas el módulo de mapa.',
           '- **Google Contacts** — solo si conectas la sincronización. Tus clientes de Amixos se envían a Google; **nada de Google se importa a Amixos**. Para no duplicarlos, la sincronización busca en tus contactos de Google y puede actualizar o borrar los contactos que ella misma creó, por eso pide acceso a tus contactos de Google.',
+          '- **Gmail** — solo si conectas Gmail para enviar correos. Cuando tú presionas Enviar en una factura, cotización o recordatorio, enviamos ese correo desde tu propia cuenta de Gmail (con el PDF adjunto) a los destinatarios que revisaste. El permiso es **solo para enviar**: no leemos, buscamos, guardamos ni borramos tus correos, y no guardamos copia de los correos enviados. Guardamos tu dirección de Gmail para mostrarte desde qué cuenta se envía.',
+          'El uso y la transferencia a cualquier otra app que Amixos hace de la información recibida de las APIs de Google cumple con la Política de datos de usuario de los servicios de API de Google (developers.google.com/terms/api-services-user-data-policy), incluidos los requisitos de Uso Limitado. No usamos datos de Google para publicidad, no los vendemos y no los usamos para entrenar modelos de IA. Puedes desconectar Google en cualquier momento en Ajustes, lo que revoca el acceso.',
           '- **Anthropic (Claude)** — si usas a Ami, el asistente. Se envía tu pregunta y la información de tu negocio necesaria para responderla, que puede incluir datos de clientes, trabajos, empleados y horas trabajadas. No se usa para entrenar modelos.',
           '- **Google Cloud Text-to-Speech** — si Ami te responde en voz alta, el texto de la respuesta se convierte en audio.',
           '- **Resend** — envío de los correos de la cuenta (invitaciones y avisos).',
@@ -170,6 +172,8 @@ export const privacyPolicy: LegalDoc = {
           '- **Stripe** — subscription billing. You give your card details directly to Stripe; **we never see or store them**.',
           '- **Google Maps** — maps and address geocoding if you use the map module.',
           '- **Google Contacts** — only if you connect the sync. Your Amixos clients are sent to Google; **nothing from Google is imported into Amixos**. To avoid duplicates, the sync looks up your Google contacts and can update or delete the contacts it created, which is why it asks for access to your Google contacts.',
+          '- **Gmail** — only if you connect Gmail to send emails. When you press Send on an invoice, estimate or reminder, we send that email from your own Gmail account (with the PDF attached) to the recipients you reviewed. The permission is **send-only**: we never read, search, store or delete your email, and we keep no copy of sent messages. We store your Gmail address to show which account emails are sent from.',
+          'Amixos\'s use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy (developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. We do not use Google data for advertising, do not sell it, and do not use it to train AI models. You can disconnect Google at any time in Settings, which revokes access.',
           '- **Anthropic (Claude)** — if you use Ami, the assistant. Your question is sent along with the business information needed to answer it, which can include client, job, employee and hours-worked data. It is not used to train models.',
           '- **Google Cloud Text-to-Speech** — if Ami answers out loud, the text of the reply is turned into audio.',
           '- **Resend** — delivery of account emails (invitations and notices).',

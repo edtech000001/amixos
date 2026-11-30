@@ -34,6 +34,9 @@ export interface InvoiceRemindersCardProps {
   onChanged?: () => void;
   /** Bump to force a reload — e.g. after a resend logs an email reminder. */
   refreshToken?: number;
+  /** "Send reminder email" — the invoice page sends it (Gmail or mail app)
+   *  and logs it, then bumps refreshToken. */
+  onSendReminder?: () => Promise<void> | void;
 }
 
 const METHOD_ICON: Record<ReminderMethod, typeof Mail> = {
@@ -46,7 +49,13 @@ const METHOD_ICON: Record<ReminderMethod, typeof Mail> = {
 
 const COLLAPSED = 3;
 
-export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit, nameById, onChanged, refreshToken }: InvoiceRemindersCardProps) {
+export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit, nameById, onChanged, refreshToken, onSendReminder }: InvoiceRemindersCardProps) {
+  const [sendingReminder, setSendingReminder] = useState(false);
+  const sendReminder = async () => {
+    if (!onSendReminder || sendingReminder) return;
+    setSendingReminder(true);
+    try { await onSendReminder(); } finally { setSendingReminder(false); }
+  };
   const { t: ui, locale } = useLang();
   const t = ui.dashboard.invoices.reminders;
   const dateLoc = locale === 'en' ? 'en-US' : 'es-MX';
@@ -183,6 +192,17 @@ export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit,
       ) : null}
 
       {/* Card sits in the detail's narrow left column — button + form stack. */}
+      {canEdit && !formOpen && onSendReminder ? (
+        <button
+          type="button"
+          onClick={() => void sendReminder()}
+          disabled={sendingReminder}
+          className="mt-3 w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-primary text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60"
+        >
+          <Mail size={15} />
+          {t.sendBtn}
+        </button>
+      ) : null}
       {canEdit && !formOpen ? (
         <button
           type="button"

@@ -15,6 +15,7 @@ import { ensureBusinessTimezone } from '@amixos/shared/lib/notifications';
 import { createSupabaseClient } from '@/lib/supabase';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import ConfirmHost from '@/components/ConfirmHost';
+import EmailPreviewHost from '@/components/EmailPreviewHost';
 import { confirm as confirmDialog } from '@amixos/shared/ui/confirmBus';
 import {
   GoogleSyncBannerProvider,
@@ -117,6 +118,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         <div className="contents print:hidden"><AssistantWidget /></div>
         {/* In-app confirm/alert modal host (replaces native window.confirm) */}
         <ConfirmHost />
+        <EmailPreviewHost />
       </div>
     </GoogleSyncBannerProvider>
   );

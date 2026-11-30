@@ -36,6 +36,9 @@ export interface InvoiceRemindersCardProps {
   onChanged?: () => void;
   /** Bump to force a reload — e.g. after a resend logs an email reminder. */
   refreshToken?: number;
+  /** "Send reminder email" — the invoice page sends it (Gmail or mail app)
+   *  and logs it, then bumps refreshToken. */
+  onSendReminder?: () => Promise<void> | void;
 }
 
 const METHOD_ICON: Record<ReminderMethod, typeof Mail> = {
@@ -49,7 +52,13 @@ const METHOD_ICON: Record<ReminderMethod, typeof Mail> = {
 // Collapsed history shows the latest few; the rest behind "show all".
 const COLLAPSED = 3;
 
-export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit, nameById, onChanged, refreshToken }: InvoiceRemindersCardProps) {
+export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit, nameById, onChanged, refreshToken, onSendReminder }: InvoiceRemindersCardProps) {
+  const [sendingReminder, setSendingReminder] = useState(false);
+  const sendReminder = async () => {
+    if (!onSendReminder || sendingReminder) return;
+    setSendingReminder(true);
+    try { await onSendReminder(); } finally { setSendingReminder(false); }
+  };
   const { t: ui, locale } = useLang();
   const t = ui.dashboard.invoices.reminders;
   const c = useThemeColors();
@@ -183,6 +192,17 @@ export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit,
         </View>
       ) : null}
 
+      {canEdit && !formOpen && onSendReminder ? (
+        <Pressable
+          onPress={() => void sendReminder()}
+          disabled={sendingReminder}
+          className="mt-3 flex-row items-center justify-center gap-2 py-3 rounded-2xl bg-primary active:opacity-80"
+          style={sendingReminder ? { opacity: 0.6 } : undefined}
+        >
+          <Mail size={16} color="#fff" />
+          <Text className="text-sm font-semibold text-white">{t.sendBtn}</Text>
+        </Pressable>
+      ) : null}
       {canEdit && !formOpen ? (
         <Pressable
           onPress={openForm}

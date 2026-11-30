@@ -48,13 +48,15 @@ export default function GoogleCallbackPage() {
     const storedState = sessionStorage.getItem('amixos-google-oauth-state');
     sessionStorage.removeItem('amixos-google-oauth-state');
     let businessId: string | null = null;
+    let features: string | undefined;
     try {
-      const parsed = JSON.parse(atob(stateParam)) as { nonce: string; business_id: string };
+      const parsed = JSON.parse(atob(stateParam)) as { nonce: string; business_id: string; features?: string };
       if (storedState !== parsed.nonce) {
         setError('State mismatch (possible CSRF)');
         return;
       }
       businessId = parsed.business_id;
+      features = parsed.features === 'gmail' ? 'gmail' : undefined;
     } catch {
       setError('Invalid state');
       return;
@@ -91,6 +93,7 @@ export default function GoogleCallbackPage() {
           business_id: businessId,
           code,
           redirect_uri: redirectUri,
+          ...(features ? { features } : {}),
         }),
       });
       if (!res.ok) {
@@ -105,7 +108,8 @@ export default function GoogleCallbackPage() {
 
     // Done — bounce to Conexiones with the success param so the existing
     // listener there picks it up and offers backfill.
-    window.location.href = '/dashboard/ajustes?google_synced=1';
+    // 'gmail' = Gmail-only connect: Ajustes skips the contacts backfill prompt.
+    window.location.href = `/dashboard/ajustes?google_synced=${features === 'gmail' ? 'gmail' : '1'}`;
   };
 
   if (error) {

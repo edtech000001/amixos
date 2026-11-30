@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { useDataChanged } from '@/lib/dataChanged';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { SkeletonBlock, SkeletonStats, SkeletonCard, SkeletonList, SkeletonDetail } from '@amixos/shared/ui/Skeleton';
@@ -30,6 +31,8 @@ import { confirm, alertMessage } from '@amixos/shared/ui/confirmBus';
 import { logAudit } from '@amixos/shared/lib/audit';
 import { parseJobLayout, fieldsInSection, type JobLayoutSection } from '@amixos/shared/lib/jobSections';
 import { invoiceDefaultLanguage, nextInvoiceNumber } from '@amixos/shared/lib/invoiceTemplate';
+import { buildEstimateHtml, type EstimateBusiness, type EstimateJob } from '@amixos/shared/lib/estimateDoc';
+import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
 import { renderInvoiceEmail } from '@amixos/shared/lib/invoiceEmail';
 import { memberNameMap } from '@amixos/shared/lib/memberNames';
 import { insertInvoiceUnique, removeJobFromInvoice, placeholderQtyFor, fetchClientDraftInvoices, addJobsToInvoice, type ClientDraftInvoice, computeTotals } from '@amixos/shared/lib/invoicing';
@@ -821,6 +824,27 @@ export default function TrabajoDetailPage({ params }: { params: { id: string } }
     // A contact flagged receives_email is addressed instead of the client
     // (migration 220); contacts flagged "CC on all emails" are copied.
     const proposalTo = await resolveClientRecipients(supabase, job.client_id ?? null, emails.length ? emails : email);
+    // Gmail connected → preview + send from the user's own address with the
+    // estimate PDF (shared/src/lib/gmailSend.ts). 'mailapp' → mail link below.
+    if (business) {
+      const via = await trySendViaGmail({ apiBaseUrl: getApiBaseUrl(), getJwt }, {
+        businessId: business.id, to: proposalTo.to, cc: proposalTo.cc, subject, body,
+        attachment: {
+          filename: `${full.proposal.proposalLabel} ${job.estimate_number ?? ''}`.trim(),
+          html: () => buildEstimateHtml({
+            business: business as EstimateBusiness,
+            job: job as EstimateJob,
+            items,
+            locale,
+            dateLocale: dateLoc,
+            preparedBy: job.created_by ? nameById[job.created_by] ?? null : null,
+            signedByLine: full.proposal.signedByLine,
+          }),
+        },
+      });
+      if (via === 'cancel') return;
+      if (via === 'sent') { if (job.status === 'proposal') void updateStatus('sent'); return; }
+    }
     window.location.href = mailtoHref(proposalTo.to, { cc: proposalTo.cc, subject, body });
     if (job.status === 'proposal') void updateStatus('sent');
   };

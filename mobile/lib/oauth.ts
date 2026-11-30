@@ -230,6 +230,9 @@ const GOOGLE_CONTACTS_SCOPES = [
   'profile',
   'https://www.googleapis.com/auth/contacts',
 ];
+// "Send emails from Gmail" (migration 286): send-only permission. Asked for on
+// its own; include_granted_scopes keeps Contacts if already granted.
+const GOOGLE_GMAIL_SCOPES = ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.send'];
 
 // Direct OAuth against Google — bypasses Supabase entirely for the contacts
 // permission. Supabase's linkIdentity / signInWithOAuth wrappers strip or
@@ -268,7 +271,11 @@ function getGoogleIosRedirectUri(clientId: string): string {
  * to call People API on the user's behalf. The refresh_token is the only
  * piece of state we need to persist — everything else is derivable.
  */
-export async function linkGoogleContacts(): Promise<LinkGoogleResult> {
+export async function linkGoogleContacts(features?: 'gmail' | 'both'): Promise<LinkGoogleResult> {
+  // 'both' = one Google screen for Contacts + Gmail (each still un-tickable there).
+  const scopes = features === 'gmail' ? GOOGLE_GMAIL_SCOPES
+    : features === 'both' ? [...GOOGLE_CONTACTS_SCOPES, GOOGLE_GMAIL_SCOPES[GOOGLE_GMAIL_SCOPES.length - 1]]
+    : GOOGLE_CONTACTS_SCOPES;
   console.log('[google-oauth] start');
 
   const clientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
@@ -282,11 +289,11 @@ export async function linkGoogleContacts(): Promise<LinkGoogleResult> {
 
   const request = new AuthSession.AuthRequest({
     clientId,
-    scopes: GOOGLE_CONTACTS_SCOPES,
+    scopes,
     redirectUri,
     responseType: AuthSession.ResponseType.Code,
     usePKCE: true,
-    extraParams: { access_type: 'offline', prompt: 'consent' },
+    extraParams: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' },
   });
 
   try {
@@ -341,7 +348,7 @@ export async function linkGoogleContacts(): Promise<LinkGoogleResult> {
       ok: true,
       refresh_token: tokenResult.refreshToken,
       client_id: clientId,
-      scopes: tokenResult.scope?.split(' ') ?? GOOGLE_CONTACTS_SCOPES,
+      scopes: tokenResult.scope?.split(' ') ?? scopes,
     };
   } catch (err) {
     console.log('[google-oauth] exchangeCodeAsync threw:', err);

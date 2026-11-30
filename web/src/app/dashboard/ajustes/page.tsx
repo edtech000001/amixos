@@ -2,6 +2,8 @@
 
 export const dynamic = 'force-dynamic';
 
+import { invalidateGmailSender } from '@amixos/shared/lib/gmailSend';
+import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -4693,6 +4695,11 @@ interface GoogleStatusData {
   contactGroupName?: string | null;
   lastSyncAt?: string | null;
   lastSyncError?: string | null;
+  // Migration 286 — Gmail sending + Gmail-only connections.
+  gmailSend?: boolean;
+  googleEmail?: string | null;
+  contactsSync?: boolean;
+  contactsScope?: boolean;
 }
 
 function GoogleSyncCard() {
@@ -4865,11 +4872,14 @@ function GoogleSyncCard() {
     // Status is fetched fresh anyway — strip the param to keep the URL clean.
     const params = new URLSearchParams(window.location.search);
     if (params.has('google_synced')) {
+      const syncedKind = params.get('google_synced');
       params.delete('google_synced');
       const qs = params.toString();
       window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
-      // Prompt the user to backfill existing clients now that we're connected.
-      void maybeOfferBackfill();
+      // Prompt the user to backfill existing clients now that we're connected
+      // (not after a Gmail-only connect — Contacts sync is off for them).
+      if (syncedKind !== 'gmail') void maybeOfferBackfill();
+      if (businessId) invalidateGmailSender(businessId);
     }
   }, [businessId]);
 
@@ -4927,7 +4937,9 @@ function GoogleSyncCard() {
     if (status.connected) void fetchGroups();
   }, [status.connected, businessId]);
 
-  const onConnect = async () => {
+  // features 'gmail' = the "Send emails from Gmail" row: asks only for send
+  // permission (include_granted_scopes keeps Contacts if already granted).
+  const onConnect = async (features?: 'gmail' | 'both') => {
     if (!businessId) return;
     setBusy(true);
 
@@ -4949,14 +4961,19 @@ function GoogleSyncCard() {
     // same state blob so the callback knows which business to attach to.
     const nonce = crypto.randomUUID();
     sessionStorage.setItem('amixos-google-oauth-state', nonce);
-    const state = btoa(JSON.stringify({ nonce, business_id: businessId }));
+    const state = btoa(JSON.stringify({ nonce, business_id: businessId, ...(features ? { features } : {}) }));
     const redirectUri = `${window.location.origin}/auth/google-callback`;
 
     const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     authUrl.searchParams.set('client_id', googleClientId);
     authUrl.searchParams.set('redirect_uri', redirectUri);
     authUrl.searchParams.set('response_type', 'code');
-    authUrl.searchParams.set('scope', 'openid email profile https://www.googleapis.com/auth/contacts');
+    authUrl.searchParams.set('scope', features === 'gmail'
+      ? 'openid email profile https://www.googleapis.com/auth/gmail.send'
+      : features === 'both'
+        // One Google screen for both (each still un-tickable there).
+        ? 'openid email profile https://www.googleapis.com/auth/contacts https://www.googleapis.com/auth/gmail.send'
+        : 'openid email profile https://www.googleapis.com/auth/contacts');
     authUrl.searchParams.set('access_type', 'offline');
     authUrl.searchParams.set('prompt', 'consent');
     authUrl.searchParams.set('state', state);
@@ -4964,6 +4981,24 @@ function GoogleSyncCard() {
 
     window.location.href = authUrl.toString();
     // Page redirects — busy state will reset on full reload after callback.
+  };
+
+  // "Sync contacts" switch. Turning it on for a Gmail-only connection needs the
+  // Contacts permission first → run the Contacts connect instead.
+  const onContactsSyncChange = async (on: boolean) => {
+    if (!businessId) return;
+    if (on && !status.contactsScope) { void onConnect(); return; }
+    setBusy(true);
+    try {
+      await fetch(`${getApiBaseUrl()}/api/v1/google-sync/contacts-sync`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getJwt()}` },
+        body: JSON.stringify({ business_id: businessId, enabled: on }),
+      });
+    } finally {
+      await fetchStatus();
+      setBusy(false);
+    }
   };
 
   const openDisconnectDialog = async () => {
@@ -5032,6 +5067,10 @@ function GoogleSyncCard() {
     setBusy(false);
   };
 
+  const needsReconnect = status.connected && status.enabled === false;
+  const contactsOn = status.connected && status.enabled !== false && status.contactsSync !== false;
+  const gmailOn = status.connected && status.enabled !== false && !!status.gmailSend;
+
   const statusLabel = !status.connected
     ? t.disconnected
     : status.enabled === false
@@ -5059,59 +5098,92 @@ function GoogleSyncCard() {
         </div>
       ) : null}
 
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <p className={`text-sm font-semibold ${statusColor}`}>
-            {loading ? '…' : statusLabel}
-          </p>
-          {status.lastSyncAt ? (
-            <p className="text-xs text-faint mt-0.5">
-              {t.lastSyncedAt}: {formatDateTimeLong(status.lastSyncAt, locale)}
-            </p>
-          ) : null}
-          {status.lastSyncError ? (
-            <p className="text-xs text-red-500 mt-0.5">
-              {t.lastSyncError}: {status.lastSyncError}
-            </p>
-          ) : null}
+      {/* Nothing connected yet: one Google screen for both. */}
+      {!status.connected && !loading ? (
+        <div className="mb-4">
+          <Button onClick={() => void onConnect('both')} loading={busy}>{t.connectBothBtn}</Button>
         </div>
+      ) : null}
+
+      {/* Google Contacts card — its own status + action. */}
+      <div className="mb-4 rounded-2xl border border-border-soft p-4 flex flex-col gap-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-ink">{t.contactsSyncLabel}</p>
+            <p className="text-xs text-muted mt-0.5">{t.contactsSyncHint}</p>
+          </div>
+          <span className={`shrink-0 text-xs font-semibold ${contactsOn ? 'text-emerald-600' : needsReconnect ? 'text-amber-600' : 'text-muted'}`}>
+            {loading ? '…' : needsReconnect ? t.reconnectNeeded : contactsOn ? t.connected : status.connected ? t.contactsOff : t.disconnected}
+          </span>
+        </div>
+        {contactsOn && status.lastSyncAt ? (
+          <p className="text-xs text-faint">{t.lastSyncedAt}: {formatDateTimeLong(status.lastSyncAt, locale)}</p>
+        ) : null}
+        {contactsOn && status.lastSyncError ? (
+          <p className="text-xs text-red-500">{t.lastSyncError}: {status.lastSyncError}</p>
+        ) : null}
+        {contactsOn ? (
+          <>
+            <div className="max-w-xs flex flex-col gap-1.5">
+              <label className="text-sm font-medium text-ink">{t.contactGroupLabel}</label>
+              <select
+                value={status.contactGroupId ?? ''}
+                onChange={e => onGroupChange(e.target.value)}
+                disabled={busy}
+                className="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+              >
+                <option value="">{t.contactGroupNoneOption}</option>
+                {groups.map(g => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </select>
+            </div>
+            {/* Re-pushes every synced client + contact with the current template. */}
+            <div className="flex flex-wrap items-center gap-3">
+              <Button onClick={onReapplyTemplate}>{t.forceSyncBtn}</Button>
+              <button type="button" onClick={() => void onContactsSyncChange(false)} disabled={busy}
+                className="text-xs font-semibold text-muted hover:text-ink disabled:opacity-50">
+                {t.turnOffBtn}
+              </button>
+            </div>
+          </>
+        ) : (
+          <div>
+            {/* Nothing connected: "Connect Contacts + Gmail" above leads; this is the quieter "only" option. */}
+            <Button onClick={() => void (status.connected && !needsReconnect ? onContactsSyncChange(true) : onConnect())} loading={busy}
+              variant={status.connected ? 'primary' : 'secondary'}>
+              {needsReconnect ? t.reconnectBtn : status.connected ? t.contactsConnectBtn : t.onlyContactsBtn}
+            </Button>
+          </div>
+        )}
       </div>
 
-      {status.connected && status.enabled !== false ? (
-        <div className="max-w-xs flex flex-col gap-1.5 mb-4">
-          <label className="text-sm font-medium text-ink">{t.contactGroupLabel}</label>
-          <select
-            value={status.contactGroupId ?? ''}
-            onChange={e => onGroupChange(e.target.value)}
-            disabled={busy}
-            className="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
-          >
-            <option value="">{t.contactGroupNoneOption}</option>
-            {groups.map(g => (
-              <option key={g.id} value={g.id}>{g.name}</option>
-            ))}
-          </select>
+      {/* Gmail card (migration 286) — invoices / estimates / reminders. */}
+      <div className="mb-4 rounded-2xl border border-border-soft p-4 flex flex-col gap-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-ink">{t.gmailTitle}</p>
+            <p className={`text-xs mt-0.5 ${gmailOn ? 'text-emerald-600 font-medium' : 'text-muted'}`}>
+              {gmailOn && status.googleEmail ? t.gmailSendingFrom.replace('{{email}}', status.googleEmail) : t.gmailHint}
+            </p>
+          </div>
+          <span className={`shrink-0 text-xs font-semibold ${gmailOn ? 'text-emerald-600' : status.gmailSend && needsReconnect ? 'text-amber-600' : 'text-muted'}`}>
+            {loading ? '…' : gmailOn ? t.connected : status.gmailSend && needsReconnect ? t.reconnectNeeded : t.disconnected}
+          </span>
         </div>
-      ) : null}
-
-      {/* Force-sync sits above Disconnect — same handler as the
-          "Apply to existing contacts" button down in the template card,
-          but surfaced near the connection controls where users naturally
-          look for sync actions. Re-pushes every synced client + contact
-          using the current template. */}
-      {status.connected && status.enabled !== false ? (
-        <div className="mb-4 flex flex-col gap-2">
-          <Button onClick={onReapplyTemplate}>{t.forceSyncBtn}</Button>
-          <Button variant="secondary" onClick={openDisconnectDialog} loading={busy}>
-            {t.disconnectBtn}
-          </Button>
-        </div>
-      ) : null}
+        {!gmailOn ? (
+          <div>
+            <Button onClick={() => void onConnect('gmail')} loading={busy} variant={status.connected ? 'primary' : 'secondary'}>
+              {status.gmailSend ? t.reconnectBtn : status.connected ? t.gmailConnectBtn : t.onlyGmailBtn}
+            </Button>
+          </div>
+        ) : null}
+      </div>
 
       {/* Notes-template editor — visible when connected. Lets the user
           stuff custom-field values into the Google biography so they
           show on iPhone Contacts (which hides Google's userDefined fields). */}
-      {status.connected && status.enabled !== false && templateLoaded ? (
+      {status.connected && status.enabled !== false && status.contactsSync !== false && templateLoaded ? (
         <div className="rounded-2xl border border-border-soft bg-card p-4 flex flex-col gap-2 mb-4">
           <h3 className="text-sm font-semibold text-ink">{t.templateTitle}</h3>
           <p className="text-xs text-muted leading-5">{t.templateHint}</p>
@@ -5159,10 +5231,14 @@ function GoogleSyncCard() {
         </div>
       ) : null}
 
-      {!status.connected || status.enabled === false ? (
-        <Button onClick={onConnect} loading={busy}>
-          {status.enabled === false ? t.reconnectBtn : t.connectBtn}
-        </Button>
+      {/* One Google connection carries both — disconnecting stops both. */}
+      {status.connected ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="secondary" onClick={openDisconnectDialog} loading={busy}>
+            {t.disconnectAllBtn}
+          </Button>
+          <p className="text-xs text-faint">{t.disconnectAllHint}</p>
+        </div>
       ) : null}
 
       <Modal open={disconnectModal} onClose={() => setDisconnectModal(false)} title={t.disconnectTitle} size="sm">

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { invalidateGmailSender } from '@amixos/shared/lib/gmailSend';
 import { View, Text, Pressable, Alert, TextInput, Image, Modal as RNModal, Linking, Platform } from 'react-native';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
 import { WEB_APP_URL } from '@/lib/webUrl';
@@ -4073,6 +4074,11 @@ interface GoogleStatus {
   contactGroupName?: string | null;
   lastSyncAt?: string | null;
   lastSyncError?: string | null;
+  // Migration 286 — Gmail sending + Gmail-only connections.
+  gmailSend?: boolean;
+  googleEmail?: string | null;
+  contactsSync?: boolean;
+  contactsScope?: boolean;
 }
 
 function GoogleSyncSection() {
@@ -4318,11 +4324,30 @@ function GoogleSyncSection() {
     );
   };
 
-  const onConnect = async () => {
+  // "Sync contacts" switch. Turning it on for a Gmail-only connection needs the
+  // Contacts permission first → run the Contacts connect instead.
+  const onContactsSyncChange = async (on: boolean) => {
+    if (!businessId) return;
+    if (on && !status.contactsScope) { void onConnect(); return; }
+    setBusy(true);
+    try {
+      await fetch(`${apiBaseUrl}/api/v1/google-sync/contacts-sync`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getJwt()}` },
+        body: JSON.stringify({ business_id: businessId, enabled: on }),
+      });
+    } finally {
+      await fetchStatus();
+      setBusy(false);
+    }
+  };
+
+  // features 'gmail' = the "Send emails from Gmail" row.
+  const onConnect = async (features?: 'gmail' | 'both') => {
     console.log('[connect] start. apiBaseUrl:', apiBaseUrl || '(EMPTY!)');
     setBusy(true);
     setMsg(null);
-    const result = await linkGoogleContacts();
+    const result = await linkGoogleContacts(features);
     console.log('[connect] linkGoogleContacts returned. ok:', result.ok, 'reason:', 'reason' in result ? result.reason : 'n/a');
     if (!result.ok) {
       setBusy(false);
@@ -4351,6 +4376,7 @@ function GoogleSyncSection() {
           refresh_token: result.refresh_token,
           client_id: result.client_id,
           scopes: result.scopes,
+          ...(features ? { features } : {}),
         }),
       });
       console.log('[connect] /connect response status:', res.status);
@@ -4366,9 +4392,11 @@ function GoogleSyncSection() {
         // explicitly so the group dropdown populates without navigating away
         // and back in.
         void fetchGroups();
+        if (businessId) invalidateGmailSender(businessId);
         // Prompt to backfill existing clients. We do this AFTER refreshing
         // status so the UI is already in the connected state behind the alert.
-        await maybeOfferBackfill();
+        // Not after a Gmail-only connect — Contacts sync is off for them.
+        if (features !== 'gmail') await maybeOfferBackfill();
       }
     } catch (err) {
       console.log('[connect] fetch threw:', err);
@@ -4448,6 +4476,10 @@ function GoogleSyncSection() {
     setBusy(false);
   };
 
+  const needsReconnect = status.connected && status.enabled === false;
+  const contactsOn = status.connected && status.enabled !== false && status.contactsSync !== false;
+  const gmailOn = status.connected && status.enabled !== false && !!status.gmailSend;
+
   const statusLabel = !status.connected
     ? t.disconnected
     : status.enabled === false
@@ -4480,69 +4512,96 @@ function GoogleSyncSection() {
         </View>
       ) : null}
 
-      <View className="bg-card border border-border rounded-2xl px-4 py-3">
-        <View className="flex-row items-center gap-2 mb-1">
-          {status.connected && status.enabled !== false ? (
-            <CheckCircle2 size={14} color={statusColor} />
-          ) : status.connected ? (
-            <AlertCircle size={14} color={statusColor} />
-          ) : null}
-          <Text className="text-sm font-semibold" style={{ color: statusColor }}>
-            {loading ? '…' : statusLabel}
-          </Text>
+      {/* Nothing connected yet: one Google screen for both. */}
+      {!status.connected && !loading ? (
+        <Button onPress={() => void onConnect('both')} loading={busy} fullWidth>
+          <Text className="text-white font-semibold">{t.connectBothBtn}</Text>
+        </Button>
+      ) : null}
+
+      {/* Google Contacts card — its own status + action. */}
+      <View className="bg-card border border-border rounded-2xl px-4 py-3 gap-2">
+        <View className="flex-row items-center justify-between gap-2">
+          <Text className="text-sm font-semibold text-ink">{t.contactsSyncLabel}</Text>
+          <View className="flex-row items-center gap-1.5">
+            {contactsOn ? <CheckCircle2 size={14} color="#10B981" /> : needsReconnect ? <AlertCircle size={14} color="#F59E0B" /> : null}
+            <Text className="text-xs font-semibold" style={{ color: contactsOn ? '#10B981' : needsReconnect ? '#F59E0B' : c.muted }}>
+              {loading ? '…' : needsReconnect ? t.reconnectNeeded : contactsOn ? t.connected : status.connected ? t.contactsOff : t.disconnected}
+            </Text>
+          </View>
         </View>
-        {status.lastSyncAt ? (
-          <Text className="text-xs text-muted">
-            {t.lastSyncedAt}: {new Date(status.lastSyncAt).toLocaleString()}
-          </Text>
+        <Text className="text-xs text-muted">{t.contactsSyncHint}</Text>
+        {contactsOn && status.lastSyncAt ? (
+          <Text className="text-xs text-muted">{t.lastSyncedAt}: {new Date(status.lastSyncAt).toLocaleString()}</Text>
         ) : null}
-        {status.lastSyncError ? (
-          <Text className="text-xs text-red-500 mt-1">
-            {t.lastSyncError}: {status.lastSyncError}
-          </Text>
+        {contactsOn && status.lastSyncError ? (
+          <Text className="text-xs text-red-500">{t.lastSyncError}: {status.lastSyncError}</Text>
         ) : null}
+        {contactsOn ? (
+          <>
+            <Select
+              label={t.contactGroupLabel}
+              value={status.contactGroupId ?? ''}
+              onValueChange={onGroupChange}
+              options={[
+                { value: '', label: t.contactGroupNoneOption },
+                ...groups.map((g) => ({ value: g.id, label: g.name })),
+              ]}
+            />
+            {/* Re-pushes every synced client + contact with the current template. */}
+            <PressableScale scaleTo={0.97}
+              onPress={onReapplyTemplate}
+              disabled={busy}
+              className="py-3 rounded-2xl bg-primary items-center active:opacity-80"
+            >
+              <Text className="text-sm font-semibold text-white">{t.forceSyncBtn}</Text>
+            </PressableScale>
+            <Pressable onPress={() => void onContactsSyncChange(false)} disabled={busy} className="py-1.5 items-center active:opacity-60">
+              <Text className="text-xs font-semibold text-muted">{t.turnOffBtn}</Text>
+            </Pressable>
+          </>
+        ) : (
+          <Button
+            onPress={() => void (status.connected && !needsReconnect ? onContactsSyncChange(true) : onConnect())}
+            loading={busy}
+            fullWidth
+            variant={status.connected ? 'primary' : 'secondary'}
+          >
+            {/* Nothing connected: "Connect Contacts + Gmail" above leads; this is the quieter "only" option. */}
+            <Text className={`font-semibold ${status.connected ? 'text-white' : 'text-ink'}`}>
+              {needsReconnect ? t.reconnectBtn : status.connected ? t.contactsConnectBtn : t.onlyContactsBtn}
+            </Text>
+          </Button>
+        )}
       </View>
 
-      {status.connected && status.enabled !== false ? (
-        <Select
-          label={t.contactGroupLabel}
-          value={status.contactGroupId ?? ''}
-          onValueChange={onGroupChange}
-          options={[
-            { value: '', label: t.contactGroupNoneOption },
-            ...groups.map((g) => ({ value: g.id, label: g.name })),
-          ]}
-        />
-      ) : null}
-
-      {/* Force-sync sits above Disconnect — same handler as the
-          "Apply to existing contacts" button down in the template card,
-          but surfaced near the connection controls where users naturally
-          look for sync actions. Re-pushes every synced client + contact
-          using the current template. */}
-      {status.connected && status.enabled !== false ? (
-        <>
-          <PressableScale scaleTo={0.97}
-            onPress={onReapplyTemplate}
-            disabled={busy}
-            className="py-3 rounded-2xl bg-primary items-center active:opacity-80"
-          >
-            <Text className="text-sm font-semibold text-white">{t.forceSyncBtn}</Text>
-          </PressableScale>
-          <Pressable
-            onPress={onDisconnect}
-            disabled={busy}
-            className="py-3 rounded-2xl bg-card border border-border items-center active:bg-surface"
-          >
-            <Text className="text-sm font-semibold text-ink">{t.disconnectBtn}</Text>
-          </Pressable>
-        </>
-      ) : null}
+      {/* Gmail card (migration 286) — invoices / estimates / reminders. */}
+      <View className="bg-card border border-border rounded-2xl px-4 py-3 gap-2">
+        <View className="flex-row items-center justify-between gap-2">
+          <Text className="text-sm font-semibold text-ink">{t.gmailTitle}</Text>
+          <View className="flex-row items-center gap-1.5">
+            {gmailOn ? <CheckCircle2 size={14} color="#10B981" /> : status.gmailSend && needsReconnect ? <AlertCircle size={14} color="#F59E0B" /> : null}
+            <Text className="text-xs font-semibold" style={{ color: gmailOn ? '#10B981' : status.gmailSend && needsReconnect ? '#F59E0B' : c.muted }}>
+              {loading ? '…' : gmailOn ? t.connected : status.gmailSend && needsReconnect ? t.reconnectNeeded : t.disconnected}
+            </Text>
+          </View>
+        </View>
+        <Text className="text-xs" style={{ color: gmailOn ? '#059669' : c.muted }}>
+          {gmailOn && status.googleEmail ? t.gmailSendingFrom.replace('{{email}}', status.googleEmail) : t.gmailHint}
+        </Text>
+        {!gmailOn ? (
+          <Button onPress={() => void onConnect('gmail')} loading={busy} fullWidth variant={status.connected ? 'primary' : 'secondary'}>
+            <Text className={`font-semibold ${status.connected ? 'text-white' : 'text-ink'}`}>
+              {status.gmailSend ? t.reconnectBtn : status.connected ? t.gmailConnectBtn : t.onlyGmailBtn}
+            </Text>
+          </Button>
+        ) : null}
+      </View>
 
       {/* Notes template editor — only meaningful when connected. Lets the
           user stuff custom-field values into the Google biography so they
           show up on iPhone Contacts (which doesn't render userDefined fields). */}
-      {status.connected && status.enabled !== false && templateLoaded ? (
+      {status.connected && status.enabled !== false && status.contactsSync !== false && templateLoaded ? (
         <View className="gap-2 bg-card rounded-2xl border border-border-soft p-4">
           <Text className="text-sm font-semibold text-ink">{t.templateTitle}</Text>
           <Text className="text-xs text-muted leading-5">{t.templateHint}</Text>
@@ -4599,12 +4658,18 @@ function GoogleSyncSection() {
 
       <StatusMsg msg={msg} />
 
-      {!status.connected || status.enabled === false ? (
-        <Button onPress={onConnect} loading={busy} fullWidth>
-          <Text className="text-white font-semibold">
-            {status.enabled === false ? t.reconnectBtn : t.connectBtn}
-          </Text>
-        </Button>
+      {/* One Google connection carries both — disconnecting stops both. */}
+      {status.connected ? (
+        <View className="gap-1">
+          <Pressable
+            onPress={onDisconnect}
+            disabled={busy}
+            className="py-3 rounded-2xl bg-card border border-border items-center active:bg-surface"
+          >
+            <Text className="text-sm font-semibold text-red-500">{t.disconnectAllBtn}</Text>
+          </Pressable>
+          <Text className="text-xs text-faint text-center">{t.disconnectAllHint}</Text>
+        </View>
       ) : null}
     </View>
   );

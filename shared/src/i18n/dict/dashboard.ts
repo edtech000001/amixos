@@ -322,6 +322,10 @@ export type DashboardDict = {
       summary: string;
       summaryToday: string;
       markBtn: string;
+      /** Gmail / mail-app reminder email (sendInvoice({ reminder: true })). */
+      sendBtn: string;
+      emailSubject: string;
+      emailBody: string;
       methodLabel: string;
       dateLabel: string;
       noteLabel: string;
@@ -2370,6 +2374,21 @@ export type DashboardDict = {
       statusCheckError: string;
       connectBtn: string;
       reconnectBtn: string;
+      /** Send-from-Gmail row (migration 286). */
+      gmailTitle: string;
+      gmailHint: string;
+      gmailSendingFrom: string;
+      gmailConnectBtn: string;
+      contactsSyncLabel: string;
+      contactsSyncHint: string;
+      contactsConnectBtn: string;
+      connectBothBtn: string;
+      onlyContactsBtn: string;
+      onlyGmailBtn: string;
+      contactsOff: string;
+      turnOffBtn: string;
+      disconnectAllBtn: string;
+      disconnectAllHint: string;
       disconnectBtn: string;
       forceSyncBtn: string;
       connected: string;
@@ -3969,6 +3988,9 @@ export const dashboard: Record<Locale, DashboardDict> = {
         summary: 'Recordado {{count}}× · último hace {{n}} d',
         summaryToday: 'Recordado {{count}}× · último hoy',
         markBtn: 'Marcar como recordado',
+        sendBtn: 'Enviar recordatorio por correo',
+        emailSubject: 'Recordatorio: factura {{numero}}',
+        emailBody: 'Hola {{nombre}},\n\nLe recordamos que la factura {{numero}} por {{total}} vence el {{vencimiento}}.\n\nPuede verla aquí: {{enlace}}\n\nGracias,\n{{negocio}}',
         methodLabel: '¿Cómo le recordaste?',
         dateLabel: 'Fecha',
         noteLabel: 'Nota (opcional)',
@@ -5952,16 +5974,30 @@ export const dashboard: Record<Locale, DashboardDict> = {
         noMailApp: 'No se pudo abrir tu app de correo. Escríbenos a {{email}}.',
       },
       google: {
-        heading: 'Sincronizar con Google Contactos',
-        subtitle: 'Cuando agregas un cliente, también se guarda en tus contactos de Google para que aparezca su nombre cuando te llamen.',
+        heading: 'Google',
+        subtitle: 'Sincroniza tus clientes con Google Contactos y envía correos desde tu Gmail.',
         scopeNote: 'Esta conexión es por negocio. Negocio activo: {{name}}',
         statusCheckError: 'No se pudo verificar la conexión. Revisa tu internet o la configuración del API.',
         connectBtn: 'Conectar con Google',
         reconnectBtn: 'Reconectar con Google',
+        gmailTitle: 'Enviar correos desde Gmail',
+        gmailHint: 'Envía facturas, cotizaciones y recordatorios desde tu propio Gmail, con el PDF adjunto. Aparecen en tus Enviados y las respuestas te llegan a ti.',
+        gmailSendingFrom: 'Se envían desde {{email}}',
+        gmailConnectBtn: 'Conectar Gmail',
+        contactsSyncLabel: 'Google Contactos',
+        contactsSyncHint: 'Cuando agregas un cliente, también se guarda en tus contactos de Google para que aparezca su nombre cuando te llamen.',
+        contactsConnectBtn: 'Conectar Google Contactos',
+        connectBothBtn: 'Conectar Contactos y Gmail',
+        onlyContactsBtn: 'Solo Contactos',
+        onlyGmailBtn: 'Solo Gmail',
+        contactsOff: 'Apagado',
+        turnOffBtn: 'Desactivar',
+        disconnectAllBtn: 'Desconectar Google',
+        disconnectAllHint: 'Detiene la sincronización de contactos y el envío desde Gmail en este negocio.',
         disconnectBtn: 'Desconectar',
         forceSyncBtn: 'Forzar sincronización manual',
         connected: 'Conectado',
-        disconnected: 'Desconectado',
+        disconnected: 'No conectado',
         reconnectNeeded: 'Reconexión requerida',
         contactGroupLabel: 'Grupo de contactos',
         contactGroupNoneOption: 'Mis contactos (predeterminado)',
@@ -7559,6 +7595,9 @@ export const dashboard: Record<Locale, DashboardDict> = {
         summary: 'Reminded {{count}}× · last {{n}}d ago',
         summaryToday: 'Reminded {{count}}× · last today',
         markBtn: 'Mark as reminded',
+        sendBtn: 'Send reminder email',
+        emailSubject: 'Reminder: invoice {{number}}',
+        emailBody: 'Hi {{first_name}},\n\nThis is a friendly reminder that invoice {{number}} for {{total}} is due {{due_date}}.\n\nYou can view it here: {{link}}\n\nThank you,\n{{business}}',
         methodLabel: 'How did you remind them?',
         dateLabel: 'Date',
         noteLabel: 'Note (optional)',
@@ -9539,16 +9578,30 @@ export const dashboard: Record<Locale, DashboardDict> = {
         legalHint: 'These open in your browser.',
       },
       google: {
-        heading: 'Sync with Google Contacts',
-        subtitle: 'When you add a client, they\'re also saved to your Google Contacts so their name shows up when they call you.',
+        heading: 'Google',
+        subtitle: 'Sync your clients to Google Contacts and send emails from your Gmail.',
         scopeNote: 'This connection is per business. Active business: {{name}}',
         statusCheckError: "Couldn't check the connection. Check your internet or the API configuration.",
         connectBtn: 'Connect Google',
         reconnectBtn: 'Reconnect Google',
+        gmailTitle: 'Send emails from Gmail',
+        gmailHint: 'Send invoices, estimates and reminders from your own Gmail with the PDF attached. They show in your Sent folder and replies come to you.',
+        gmailSendingFrom: 'Sending from {{email}}',
+        gmailConnectBtn: 'Connect Gmail',
+        contactsSyncLabel: 'Google Contacts',
+        contactsSyncHint: 'When you add a client, they\'re also saved to your Google Contacts so their name shows up when they call you.',
+        contactsConnectBtn: 'Connect Google Contacts',
+        connectBothBtn: 'Connect Contacts + Gmail',
+        onlyContactsBtn: 'Only Contacts',
+        onlyGmailBtn: 'Only Gmail',
+        contactsOff: 'Off',
+        turnOffBtn: 'Turn off',
+        disconnectAllBtn: 'Disconnect Google',
+        disconnectAllHint: 'Stops contacts sync and Gmail sending for this business.',
         disconnectBtn: 'Disconnect',
         forceSyncBtn: 'Force manual sync',
         connected: 'Connected',
-        disconnected: 'Disconnected',
+        disconnected: 'Not connected',
         reconnectNeeded: 'Reconnect required',
         contactGroupLabel: 'Contact group',
         contactGroupNoneOption: 'My Contacts (default)',

@@ -2,6 +2,9 @@
 
 export const dynamic = 'force-dynamic';
 
+import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
+import { buildInvoiceHtml, buildInvoiceViewModel } from '@amixos/shared/lib/invoiceTemplate';
+import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
 import { useDataChanged } from '@/lib/dataChanged';
 import { ZoomControls } from '@/components/ui/ZoomControls';
 import { useEscapeKey } from '@/lib/useEscapeKey';
@@ -1037,7 +1040,10 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
   // resend = email an already-sent invoice again. Status and sent_at stay
   // exactly as they are (Undo sent → Send used to be the only way, and that
   // wipes sent_at); instead the resend is logged as an email reminder.
-  const sendInvoice = async (opts?: { resend?: boolean }) => {
+  // reminder: the reminders card's "Send reminder email" — a resend with the
+  // reminder wording (logged as an email reminder by afterResend).
+  const sendInvoice = async (opts?: { resend?: boolean; reminder?: boolean }) => {
+    if (opts?.reminder) opts = { ...opts, resend: true };
     if (!invoice) return;
     // Issue date isn't today → offer to move it (and the due date) before the
     // client sees it. Not on a resend: the invoice already went out.
@@ -1075,10 +1081,10 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
     // falls back to the localized default. {{tokens}} substituted here.
     const c = invoice.clients[0];
     const { subject, body } = renderInvoiceEmail({
-      subjectTemplate: business?.invoice_email_subject,
-      bodyTemplate: business?.invoice_email_body,
-      defaultSubject: tInv.emailSubject,
-      defaultBody: tInv.emailBody,
+      subjectTemplate: opts?.reminder ? null : business?.invoice_email_subject,
+      bodyTemplate: opts?.reminder ? null : business?.invoice_email_body,
+      defaultSubject: opts?.reminder ? tInv.reminders.emailSubject : tInv.emailSubject,
+      defaultBody: opts?.reminder ? tInv.reminders.emailBody : tInv.emailBody,
       vars: {
         number: invoice.invoiceNumber,
         link: includeLink ? url : '',
@@ -1092,6 +1098,28 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
         dueDate: (moved ? moved.due_date : invoice.dueDate) ?? '',
       },
     });
+    // Gmail connected → editable preview, sent from the user's own address with
+    // the PDF attached (shared/src/lib/gmailSend.ts). 'mailapp' → old path below.
+    if (business) {
+      const datesNow = moved ? { issueDate: moved.issue_date, dueDate: moved.due_date } : {};
+      const via = await trySendViaGmail({ apiBaseUrl: getApiBaseUrl(), getJwt }, {
+        businessId: business.id, to: recipients.to, cc: recipients.cc, subject, body,
+        attachment: includePdf ? {
+          filename: invoice.invoiceNumber,
+          html: () => buildInvoiceHtml(buildInvoiceViewModel(
+            invoice.status === 'draft' ? resolveConfig(null, business.invoice_template ?? null) : templateConfig,
+            { ...invoice, jobTitles: Object.fromEntries(attachedJobs.map(j => [j.id, j.title])), ...datesNow },
+            branding,
+          )),
+        } : null,
+      });
+      if (via === 'cancel') { if (moved) await reloadInvoice(); return; }
+      if (via === 'sent') {
+        if (opts?.resend) await afterResend(); else await updateStatus('sent');
+        if (moved) await reloadInvoice();
+        return;
+      }
+    }
     // PDF (or both): open the printable view in a new tab so the user can save
     // the PDF and attach it (mailto can't attach files itself).
     if (includePdf) window.open(`/factura/${token}?print=1`, '_blank');
@@ -1203,7 +1231,7 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
         jobStates={Object.fromEntries(attachedJobs.filter(j => j.job_state).map(j => [j.id, j.job_state as string]))}
         jobDates={Object.fromEntries(attachedJobs.filter(j => j.scheduled_date).map(j => [j.id, j.scheduled_date as string]))}
         remindersSlot={business && invoice ? (
-          <InvoiceRemindersCard supabase={supabase} businessId={business.id} invoiceId={id} canEdit={canEdit} nameById={nameById} refreshToken={remindersToken} />
+          <InvoiceRemindersCard supabase={supabase} businessId={business.id} invoiceId={id} canEdit={canEdit} nameById={nameById} refreshToken={remindersToken} onSendReminder={() => sendInvoice({ reminder: true })} />
         ) : null}
         businessName={business?.name}
         onBillThrough={invoice && canEdit && billTargets.length > 0 ? () => setBillThroughOpen(true) : undefined}

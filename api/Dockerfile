@@ -35,9 +35,13 @@ ENV NODE_ENV=production
 # because it is a fraction of the memory on large documents and does not pull a
 # native canvas build into the image. ~30 MB installed; the apt lists are
 # removed in the same layer so they do not ship.
+# chromium renders invoice / proposal PDFs for Gmail sending (lib/pdf.ts,
+# driven by puppeteer-core). Debian's package, not a bundled download;
+# fonts-liberation gives it Arial/Helvetica-metric fonts for the templates.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends poppler-utils \
+ && apt-get install -y --no-install-recommends poppler-utils chromium fonts-liberation \
  && rm -rf /var/lib/apt/lists/*
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
 # Production deps only.
 COPY package.json ./

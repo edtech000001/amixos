@@ -220,7 +220,8 @@ export async function isGoogleSyncConnected(
     const data = json?.data;
     // Mirror the server-side gate at /google-sync/contact: a row must
     // exist (connected) AND not be paused (enabled !== false).
-    return Boolean(data?.connected) && data?.enabled !== false;
+    // Gmail-only connections (286, contactsSync false) don't sync contacts.
+    return Boolean(data?.connected) && data?.enabled !== false && data?.contactsSync !== false;
   } catch {
     return false;
   }

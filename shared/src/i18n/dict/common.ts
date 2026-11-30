@@ -49,6 +49,12 @@ export type CommonDict = {
     hint: string;
     clear: string;
   };
+  /** Send-from-Gmail preview sheet (shared/src/lib/gmailSend.ts). */
+  emailPreview: {
+    title: string; to: string; cc: string; subject: string; message: string; addEmail: string;
+    sendingFrom: string; send: string; sending: string; mailApp: string; sent: string;
+    errNotConnected: string; errReconnect: string; errPdf: string; errSend: string; errNoTo: string;
+  };
   swr: {
     updatedAgo: string;   // "{{time}}" placeholder, e.g. "hace 5 min"
     justNow: string;
@@ -245,6 +251,16 @@ export const common: Record<Locale, CommonDict> = {
       hint: 'Puede que tus filtros estén ocultando resultados.',
       clear: 'Limpiar filtros',
     },
+    emailPreview: {
+      title: 'Enviar correo', to: 'Para', cc: 'CC', subject: 'Asunto', message: 'Mensaje', addEmail: 'Agregar correo',
+      sendingFrom: 'Se envía desde {{email}} · aparece en tus Enviados de Gmail', send: 'Enviar', sending: 'Enviando…',
+      mailApp: 'Usar mi app de correo', sent: 'Correo enviado',
+      errNotConnected: 'Gmail no está conectado. Conéctalo en Ajustes o usa tu app de correo.',
+      errReconnect: 'Vuelve a conectar Google en Ajustes para enviar desde Gmail.',
+      errPdf: 'No se pudo crear el PDF. Intenta de nuevo o usa tu app de correo.',
+      errSend: 'Gmail no pudo enviar el correo. Intenta de nuevo o usa tu app de correo.',
+      errNoTo: 'Agrega al menos un destinatario.',
+    },
     swr: {
       updatedAgo: 'Actualizado {{time}}',
       justNow: 'justo ahora',
@@ -412,6 +428,16 @@ export const common: Record<Locale, CommonDict> = {
       title: 'No results.',
       hint: 'Your filters may be hiding results.',
       clear: 'Clear filters',
+    },
+    emailPreview: {
+      title: 'Send email', to: 'To', cc: 'CC', subject: 'Subject', message: 'Message', addEmail: 'Add email',
+      sendingFrom: 'Sending from {{email}} · shows in your Gmail Sent folder', send: 'Send', sending: 'Sending…',
+      mailApp: 'Use my mail app', sent: 'Email sent',
+      errNotConnected: 'Gmail isn’t connected. Connect it in Settings or use your mail app.',
+      errReconnect: 'Reconnect Google in Settings to send from Gmail.',
+      errPdf: 'Couldn’t create the PDF. Try again or use your mail app.',
+      errSend: 'Gmail couldn’t send the email. Try again or use your mail app.',
+      errNoTo: 'Add at least one recipient.',
     },
     swr: {
       updatedAgo: 'Updated {{time}}',

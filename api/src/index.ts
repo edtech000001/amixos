@@ -83,6 +83,9 @@ app.use(
   }),
 );
 app.use(morgan('dev'));
+// Gmail send carries the invoice/proposal HTML to render as the PDF — bigger
+// than the 100 kB default. Scoped to that one route; registered first so it wins.
+app.use('/api/v1/google-sync/send-email', express.json({ limit: '3mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

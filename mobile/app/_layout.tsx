@@ -1,6 +1,7 @@
 // Polyfill crypto.getRandomValues FIRST (before anything that generates
 // tokens) so secureShareToken() uses a cryptographic RNG on RN/Hermes instead
 // of its Math.random fallback. Must precede all other imports.
+import { EmailPreviewHost } from '@/components/EmailPreviewHost';
 import 'react-native-get-random-values';
 import '../global.css';
 import { LogBox, View } from 'react-native';
@@ -100,6 +101,8 @@ function AuthAwareApp() {
       {/* Sits above every screen. Renders nothing until an update is actually
           waiting, and hides itself while a form is focused. */}
       <UpdateBanner />
+      {/* Send-from-Gmail preview (shared/src/lib/gmailSend.ts). */}
+      <EmailPreviewHost />
     </>
   );
 }

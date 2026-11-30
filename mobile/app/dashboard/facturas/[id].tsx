@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
+import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
 import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { Alert, Share, View, Text, Pressable, ScrollView, Modal as RNModal, Linking, TextInput, KeyboardAvoidingView, Keyboard, Platform, Image, useWindowDimensions } from 'react-native';
@@ -1238,7 +1240,10 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
   // resend = email an already-sent invoice again. Status and sent_at stay
   // exactly as they are (Undo sent → Send used to be the only way, and that
   // wipes sent_at); instead the resend is logged as an email reminder.
-  const sendInvoice = async (opts?: { resend?: boolean }) => {
+  // reminder: the reminders card's "Send reminder email" — a resend with the
+  // reminder wording (logged as an email reminder by afterResend).
+  const sendInvoice = async (opts?: { resend?: boolean; reminder?: boolean }) => {
+    if (opts?.reminder) opts = { ...opts, resend: true };
     if (!invoice) return;
     // Issue date isn't today → offer to move it (and the due date) before the
     // client sees it. Not on a resend: the invoice already went out.
@@ -1277,10 +1282,10 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
     // falls back to the localized default. {{tokens}} substituted here.
     const cl = invoice.clients[0];
     const { subject, body } = renderInvoiceEmail({
-      subjectTemplate: business?.invoice_email_subject,
-      bodyTemplate: business?.invoice_email_body,
-      defaultSubject: tInv.emailSubject,
-      defaultBody: tInv.emailBody,
+      subjectTemplate: opts?.reminder ? null : business?.invoice_email_subject,
+      bodyTemplate: opts?.reminder ? null : business?.invoice_email_body,
+      defaultSubject: opts?.reminder ? tInv.reminders.emailSubject : tInv.emailSubject,
+      defaultBody: opts?.reminder ? tInv.reminders.emailBody : tInv.emailBody,
       vars: {
         number: invoice.invoiceNumber,
         link: includeLink ? url : '',
@@ -1294,6 +1299,20 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
         dueDate: (moved ? moved.due_date : invoice.dueDate) ?? '',
       },
     });
+
+    // Gmail connected → editable preview, sent from the user's own address with
+    // the PDF attached (shared/src/lib/gmailSend.ts). 'mailapp' → composer below.
+    if (business) {
+      const via = await trySendViaGmail({ apiBaseUrl: getApiBaseUrl(), getJwt }, {
+        businessId: business.id, to: toList, cc: ccList, subject, body,
+        attachment: includePdf ? {
+          filename: invoice.invoiceNumber,
+          html: () => buildInvoiceHtml(buildInvoiceViewModel(pdfConfig(), { ...(docData() ?? invoice), ...datesNow }, branding)),
+        } : null,
+      });
+      if (via === 'cancel') return;
+      if (via === 'sent') { if (opts?.resend) await afterResend(); else await updateStatus('sent'); return; }
+    }
 
     // Preferred path: native mail composer with the PDF attached.
     // Lazily require expo-mail-composer so a dev client that doesn't have the
@@ -1420,7 +1439,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
         onLinkExisting={invoice && canEdit && billTargets.length > 0 && !activeBillThrough(invoice.billedThrough)
           ? () => setTimeout(() => setLinkExistingOpen(true), 400) : undefined}
         remindersSlot={business && invoice ? (
-          <InvoiceRemindersCard supabase={supabase} businessId={business.id} invoiceId={id} canEdit={canEdit} nameById={nameById} refreshToken={remindersToken} />
+          <InvoiceRemindersCard supabase={supabase} businessId={business.id} invoiceId={id} canEdit={canEdit} nameById={nameById} refreshToken={remindersToken} onSendReminder={() => sendInvoice({ reminder: true })} />
         ) : null}
       />
 

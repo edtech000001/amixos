@@ -75,6 +75,10 @@ export interface OAuthCreds {
   client_id: string | null;
   enabled: boolean;
   contact_group_id: string | null;
+  // Migration 286 — absent until it runs (loadCreds selects *).
+  scopes?: string[] | null;
+  google_email?: string | null;
+  contacts_sync?: boolean | null;
 }
 
 /**
@@ -166,7 +170,7 @@ async function refreshAccessToken(
  * is dead until the user re-consents). Transient → record the error but keep
  * the connection enabled; the sync is skipped and the next one will succeed.
  */
-async function obtainAccessToken(
+export async function obtainAccessToken(
   creds: OAuthCreds,
 ): Promise<{ token: string } | { error: 'reconnect_required' | 'sync_transient' }> {
   const result = await refreshAccessTokenDetailed(creds.refresh_token, creds.client_id);

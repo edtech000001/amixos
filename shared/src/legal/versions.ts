@@ -34,7 +34,10 @@ export const POLICY_VERSIONS: Record<PolicyDoc, PolicyVersion> = {
   // 2026-09-30.3: full provider list, cookies + Do-Not-Track, US data
   // location, how a business's own clients make privacy requests. Material
   // (supersedes the same-day 2026-09-30 retention release).
-  privacy: { version: '2026-09-30.3', material: true },
+  // 2026-11-30: Gmail sending (send-only, from the user's own account) + the
+  // Google API Services User Data Policy / Limited Use statement Google's
+  // OAuth verification requires. Material: a new Google permission.
+  privacy: { version: '2026-11-30', material: true },
   // 2026-09-30.3: arbitration + class waiver + opt-out (§13), indemnification
   // (§12), Douglas County venue (§16), plus license/ownership (§9), AI (§10),
   // conspicuous warranty disclaimer (§11), Apple EULA terms (§8), billing

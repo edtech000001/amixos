@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
 import { SkeletonBlock, SkeletonCard } from '@amixos/shared/ui/Skeleton';
@@ -67,6 +68,8 @@ import { secureShareToken } from '@amixos/shared/lib/shareToken';
 import { logAudit } from '@amixos/shared/lib/audit';
 import { insertInvoiceUnique, removeJobFromInvoice, placeholderQtyFor, fetchClientDraftInvoices, addJobsToInvoice, type ClientDraftInvoice, computeTotals } from '@amixos/shared/lib/invoicing';
 import { invoiceDefaultLanguage, nextInvoiceNumber, resolveConfig, buildInvoiceViewModel, buildInvoiceHtml, type InvoiceBranding, type InvoiceDocData } from '@amixos/shared/lib/invoiceTemplate';
+import { buildEstimateHtml, type EstimateBusiness, type EstimateJob } from '@amixos/shared/lib/estimateDoc';
+import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
 import { renderInvoiceEmail } from '@amixos/shared/lib/invoiceEmail';
 import { memberNameMap } from '@amixos/shared/lib/memberNames';
 import { can } from '@amixos/shared/lib/permissions';
@@ -844,6 +847,16 @@ export function JobDetail({ embeddedId, onClose, onOpen, onChanged, onEdit }: {
     // A contact flagged receives_email is addressed instead of the client
     // (migration 220); contacts flagged "CC on all emails" are copied.
     const proposalTo = await resolveClientRecipients(supabase, job.client_id ?? null, emails.length ? emails : email);
+    // Gmail connected → preview + send from the user's own address with the
+    // estimate PDF (shared/src/lib/gmailSend.ts). 'mailapp' → mail link below.
+    if (business) {
+      const via = await trySendViaGmail({ apiBaseUrl: getApiBaseUrl(), getJwt }, {
+        businessId: business.id, to: proposalTo.to, cc: proposalTo.cc, subject, body,
+        attachment: { filename: `${full.proposal.proposalLabel} ${job.estimate_number ?? ''}`.trim(), html: estimateHtml },
+      });
+      if (via === 'cancel') return;
+      if (via === 'sent') { if (job.status === 'proposal') void updateStatus('sent'); return; }
+    }
     const mailto = mailtoHref(proposalTo.to, { cc: proposalTo.cc, subject, body });
     const canMail = await Linking.canOpenURL(mailto).catch(() => false);
     if (!canMail) { Alert.alert('', td.shareError); return; }
@@ -851,53 +864,23 @@ export function JobDetail({ embeddedId, onClose, onOpen, onChanged, onEdit }: {
     if (job.status === 'proposal') void updateStatus('sent');
   };
 
+  // The estimate document (shared builder — same as web's Gmail send).
+  const estimateHtml = () => (!job || !business ? '' : buildEstimateHtml({
+    business: business as EstimateBusiness,
+    job: job as EstimateJob,
+    items,
+    locale,
+    dateLocale: dateLoc,
+    preparedBy: job.created_by ? nameById[job.created_by] ?? null : null,
+    signedByLine: full.proposal.signedByLine,
+  }));
+
   // Generate the estimate PDF on-device and hand it to the native share
   // sheet — same flow as the invoice detail's PDF button, no browser
   // round-trip. Layout mirrors the public /propuesta page.
   const downloadPdf = async () => {
     if (!job || !business) return;
-    const tp = full.proposal;
-    const itemSum = items.reduce((s, i) => s + i.total, 0);
-    // Render the estimate through the invoice theme engine (same look as invoices).
-    const biz = business as {
-      name: string; logo_url?: string | null; city?: string | null; state?: string | null;
-      address?: string | null; postal_code?: string | null; tax_id?: string | null;
-      license_number?: string | null; email?: string | null; phone?: string | null; website?: string | null;
-    };
-    const branding: InvoiceBranding = {
-      name: biz.name, logoUrl: biz.logo_url ?? null, city: biz.city ?? null, state: biz.state ?? null,
-      address: biz.address ?? null, postalCode: biz.postal_code ?? null, taxId: biz.tax_id ?? null,
-      licenseNumber: biz.license_number ?? null, email: biz.email ?? null, phone: biz.phone ?? null, website: biz.website ?? null,
-    };
-    const docData: InvoiceDocData = {
-      invoiceNumber: job.estimate_number ?? '',
-      status: 'draft',
-      issueDate: job.issue_date ?? '',
-      dueDate: job.expiry_date ?? null,
-      lineItems: items.map(i => ({ description: i.description, qty: i.quantity, rate: i.unit_price })),
-      subtotalAmount: job.subtotal_amount > 0 ? job.subtotal_amount : itemSum,
-      taxRate: job.tax_rate ?? 0,
-      taxAmount: job.tax_amount ?? 0,
-      totalAmount: job.total_amount > 0 ? job.total_amount : itemSum,
-      notes: null,
-      language: invoiceDefaultLanguage(business.invoice_template, locale),
-      clients: job.clients
-        ? [{ firstName: job.clients.first_name, lastName: job.clients.last_name, email: null, phoneCell: null, company: job.clients.company ?? null }]
-        : [],
-      docType: 'estimate',
-      estimateDescription: job.description,
-      estimateTerms: job.notes,
-      estimatePreparedBy: job.created_by ? nameById[job.created_by] ?? null : null,
-      estimateSignature: job.client_signature
-        ? {
-            image: job.client_signature,
-            line: tp.signedByLine
-              .replace('{{name}}', job.client_signed_name ?? '')
-              .replace('{{date}}', job.client_responded_at ? formatDateTimeLong(job.client_responded_at, dateLoc) : ''),
-          }
-        : null,
-    };
-    const html = buildInvoiceHtml(buildInvoiceViewModel(resolveConfig(null, business.invoice_template), docData, branding));
+    const html = estimateHtml();
     try {
       const { uri } = await Print.printToFileAsync({ html });
       if (await Sharing.isAvailableAsync()) {
