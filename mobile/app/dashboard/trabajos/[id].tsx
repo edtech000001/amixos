@@ -61,7 +61,7 @@ import { swrRead } from '@amixos/shared/lib/swrCache';
 import { Button } from '@amixos/shared/ui';
 import { delegateJob } from '@amixos/shared/lib/delegation';
 import { jobShortCode } from '@amixos/shared/lib/jobRef';
-import { canPauseStatus, fetchPauseLog, fetchPauseReasons, fetchPauseSummary, formatDuration, formatPauseSummary, logPauseEnd, logPauseStart, pausePatch, resumePatch, type PauseEpisode, type PauseReason, type PauseSummary } from '@amixos/shared/lib/jobPause';
+import { canPauseStatus, fetchPauseLog, fetchPauseReasons, fetchPauseSummary, formatDuration, formatPauseSummary, logPauseEnd, logPauseStart, pausePatch, resumePatch, type PauseEpisode, type PauseReason, type PauseSummary, PAUSABLE_STATUSES } from '@amixos/shared/lib/jobPause';
 import { secureShareToken } from '@amixos/shared/lib/shareToken';
 import { logAudit } from '@amixos/shared/lib/audit';
 import { insertInvoiceUnique, removeJobFromInvoice, placeholderQtyFor, fetchClientDraftInvoices, addJobsToInvoice, type ClientDraftInvoice, computeTotals } from '@amixos/shared/lib/invoicing';
@@ -939,6 +939,9 @@ export function JobDetail({ embeddedId, onClose, onOpen, onChanged, onEdit }: {
     if (newStatus === 'in_progress') update.in_progress_at = now;
     if (newStatus === 'completed') update.completed_at = now;
     if (newStatus === 'invoiced') update.invoiced_at = now;
+    // Back into active work → out of the archive (an archived job set to
+    // "in progress" kept hiding under Archived).
+    if (job.archived_at && (PAUSABLE_STATUSES as readonly string[]).includes(newStatus)) update.archived_at = null;
     // queuedUpdate writes through when online; offline it parks the change in
     // the outbox (drained on reconnect). A real DB rejection (e.g. un-run
     // migration) still throws so we surface it instead of silently reverting.

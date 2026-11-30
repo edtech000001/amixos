@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { useDataChanged } from '@/lib/dataChanged';
 import { useSplitDetailId } from '@/components/dashboard/SplitSection';
 import { ownAndClientPays } from '@amixos/shared/lib/invoiceBillThrough';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -421,6 +422,9 @@ export default function FacturasPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [rawInvoices]);
+
+  // Split view: refresh when the detail pane on the right saves something.
+  useDataChanged(['invoices', 'invoice_', 'payments'], () => reload(), !!splitActiveId);
 
   return (
     <>

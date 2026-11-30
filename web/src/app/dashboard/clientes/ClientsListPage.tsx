@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { useDataChanged } from '@/lib/dataChanged';
 import { useSplitDetailId } from '@/components/dashboard/SplitSection';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { confirm } from '@amixos/shared/ui/confirmBus';
@@ -611,6 +612,9 @@ export default function ClientesPage() {
       )}
     </>
   );
+
+  // Split view: refresh when the detail pane on the right saves something.
+  useDataChanged(['clients', 'client_'], () => reRun(), !!splitActiveId);
 
   return (
     <ClientsListScreen

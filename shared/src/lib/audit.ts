@@ -51,6 +51,8 @@ export type AuditAction =
   // Payroll
   | 'payroll.paid'
   | 'payroll.payment_deleted'
+  | 'payroll.payment_voided'
+  | 'payroll.payments_voided'
   | 'payroll.payments_cleared'
   // Worker loans
   | 'loan.given'
@@ -160,6 +162,8 @@ export const AUDIT_ACTION_LABEL: Record<AuditAction, { es: string; en: string }>
   'import.completed':    { es: 'Importación realizada',    en: 'Import completed' },
   'payroll.paid':        { es: 'Pago de nómina registrado', en: 'Payroll payment recorded' },
   'payroll.payment_deleted': { es: 'Pago de nómina eliminado', en: 'Payroll payment deleted' },
+  'payroll.payment_voided': { es: 'Pago de nómina anulado', en: 'Payroll payment voided' },
+  'payroll.payments_voided': { es: 'Pagos de nómina anulados', en: 'Payroll payments voided' },
   'payroll.payments_cleared': { es: 'Pagos de nómina eliminados', en: 'Payroll payments deleted' },
   'loan.given':          { es: 'Préstamo otorgado', en: 'Loan given' },
   'loan.repaid':         { es: 'Abono a préstamo', en: 'Loan repayment' },

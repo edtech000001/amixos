@@ -2,7 +2,7 @@
 
 import { useRef, useEffect, useState, useMemo, type ReactNode } from 'react';
 import { SkeletonList } from '../../ui/Skeleton';
-import { ChevronLeft, ChevronRight, Check, Banknote, FileText, Landmark, X, ChevronRight as Chevron, Wrench, Truck, Clock, Settings, List, LayoutGrid, History, Trash2, Pencil, Search, ChevronDown } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check, Banknote, FileText, Landmark, X, ChevronRight as Chevron, Wrench, Truck, Clock, Settings, List, LayoutGrid, History, Trash2, Pencil, Search, ChevronDown, Ban } from 'lucide-react';
 import { useLang } from '../../i18n';
 // Import DatePicker from its file, NOT the '../../ui' barrel: the barrel also
 // re-exports DateRangeSheet (react-native-safe-area-context), which isn't a web
@@ -1357,12 +1357,20 @@ export function PayrollScreen({
                       </div>
                       <button
                         type="button"
-                        onClick={() => onDeletePayment(pmt.id)}
+                        onClick={() => {
+                          void confirm({
+                            message: t.voidConfirm.replace('{{name}}', payRow.name).replace('{{amount}}', fmt(pmt.grossPay)).replace('{{check}}', pmt.checkNumber ? ` · ${t.checkPrefix}${pmt.checkNumber}` : ''),
+                            title: t.voidPayment,
+                            confirmText: t.voidPayment,
+                            destructive: true,
+                          }).then(ok => { if (ok) onDeletePayment(pmt.id); });
+                        }}
                         disabled={busy}
-                        title={t.removePayment}
+                        title={t.voidPayment}
+                        aria-label={t.voidPayment}
                         className="p-1.5 rounded-lg text-red-400 hover:text-red-600 hover:bg-red-500/10"
                       >
-                        <Trash2 size={15} />
+                        <Ban size={15} />
                       </button>
                     </div>
                   ))}

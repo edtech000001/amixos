@@ -1,18 +1,20 @@
 // Payroll history comparison (Reports → Payroll → History → Compare): totals
-// per month / year for one worker or everyone, from the saved payroll checks.
+// per month / pay period / year for one or several workers (or everyone), from
+// the saved payroll checks (voided ones are filtered out by the caller).
 // A check counts in the month its pay period ENDS (imports have no real pay date).
 
 export type PayTotals = { gross: number; hours: number; count: number };
-type Entry = { employeeId: string | null; periodEnd: string; grossPay: number; hours: number; driverHours: number };
+type Entry = { employeeId: string | null; periodStart: string; periodEnd: string; grossPay: number; hours: number; driverHours: number };
 
 const ZERO: PayTotals = { gross: 0, hours: 0, count: 0 };
 
-/** 'YYYY-MM' → totals. `employeeId` null = everyone. */
-export function payrollByMonth(entries: Entry[], employeeId: string | null): Map<string, PayTotals> {
+/** Totals per key: 'YYYY-MM' (month the period ends) or, with by='period',
+ *  the check's pay-period start 'YYYY-MM-DD'. `employeeId` null = everyone. */
+export function payrollByMonth(entries: Entry[], employeeId: string | null, by: 'month' | 'period' = 'month'): Map<string, PayTotals> {
   const out = new Map<string, PayTotals>();
   for (const e of entries) {
     if (employeeId && e.employeeId !== employeeId) continue;
-    const k = e.periodEnd.slice(0, 7);
+    const k = by === 'period' ? e.periodStart.slice(0, 10) : e.periodEnd.slice(0, 7);
     const t = out.get(k) ?? { ...ZERO };
     t.gross += Number(e.grossPay) || 0;
     t.hours += (Number(e.hours) || 0) + (Number(e.driverHours) || 0);
@@ -63,4 +65,16 @@ export function payrollWorkers(entries: { employeeId: string | null; name: strin
   const m = new Map<string, string>();
   for (const e of entries) if (e.employeeId && !m.has(e.employeeId)) m.set(e.employeeId, e.name);
   return Array.from(m, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Pay-period starts (newest first) with a check in `year` (by period END), across `entries`. */
+export function periodKeys(entries: { periodStart: string; periodEnd: string }[], year: number): { start: string; end: string }[] {
+  const m = new Map<string, string>();
+  for (const e of entries) if (Number(e.periodEnd.slice(0, 4)) === year) m.set(e.periodStart.slice(0, 10), e.periodEnd.slice(0, 10));
+  return Array.from(m, ([start, end]) => ({ start, end })).sort((a, b) => b.start.localeCompare(a.start));
+}
+
+/** Side-by-side check for several workers: their amounts differ (beyond rounding). */
+export function amountsDiffer(amounts: number[]): boolean {
+  return amounts.length > 1 && Math.max(...amounts) - Math.min(...amounts) > 0.005;
 }

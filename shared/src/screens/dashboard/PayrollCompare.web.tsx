@@ -1,71 +1,89 @@
 'use client';
 
-// Payroll history → Compare (web twin of PayrollCompare.tsx — keep in sync).
+// Payroll history → Compare (web twin of PayrollCompare.tsx — same data hook,
+// keep both in sync): one worker by month / pay period / year, or up to 4
+// side by side with mismatched rows highlighted.
 
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, ChevronDown, Search, Check } from 'lucide-react';
 import { useLang } from '../../i18n';
-import { payrollByMonth, monthRows, yearRows, pctChange, payrollWorkers, type CompareRow } from '../../lib/payrollCompare';
+import { pctChange, amountsDiffer } from '../../lib/payrollCompare';
 import type { PayrollHistoryEntry } from './PayrollHistoryScreen';
+import { usePayrollCompare, MAX_COMPARE_WORKERS, type CompareMode } from './usePayrollCompare';
 
 const fmt = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
+const fmtExact = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 const delta = (cur: number, prev: number) => {
   const p = pctChange(cur, prev);
   return p === null ? '—' : `${p >= 0 ? '▲' : '▼'} ${Math.abs(p).toFixed(0)}%`;
 };
+const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) {
   const { t: full } = useLang();
   const t = full.dashboard.reports.payroll.compare;
-  const dateLocale = full.dashboard.dateLocale;
-  const workers = useMemo(() => payrollWorkers(entries), [entries]);
-  const [worker, setWorker] = useState<string | null>(null);
-  const [pickOpen, setPickOpen] = useState(false);
-  const [q, setQ] = useState('');
-  const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const shown = [{ id: null as string | null, name: t.all }, ...workers].filter(w => !q.trim() || norm(w.name).includes(norm(q.trim())));
-  const pick = (id: string | null) => { setWorker(id); setPickOpen(false); setQ(''); };
-  const [mode, setMode] = useState<'month' | 'year'>('month');
-  const byMonth = useMemo(() => payrollByMonth(entries, worker), [entries, worker]);
+  const p = full.dashboard.reports.payroll;
+  const [selected, setSelected] = useState<string[]>([]);
+  const [mode, setMode] = useState<CompareMode>('month');
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
-  const nowKey = new Date().toISOString().slice(0, 7);
+  const { workers, series, rows, value, prevKey, lastYearKey, yearTotal } = usePayrollCompare(entries, selected, mode, year, full.dashboard.dateLocale);
+  const multi = series.length > 1;
 
-  const rows: CompareRow[] = mode === 'month'
-    ? monthRows(byMonth, year).filter(r => r.key <= nowKey).reverse()
-    : yearRows(byMonth);
-  const max = Math.max(1, ...rows.map(r => r.cur.gross));
-  const yearCur = monthRows(byMonth, year).reduce((s, r) => s + r.cur.gross, 0);
-  const yearPrev = monthRows(byMonth, year).reduce((s, r) => s + r.prevYear.gross, 0);
-  const label = (r: CompareRow) => mode === 'year' ? r.key
-    : new Date(`${r.key}-01T00:00:00`).toLocaleDateString(dateLocale, { month: 'long' });
+  const [pickOpen, setPickOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const shown = useMemo(() => workers.filter(w => !q.trim() || norm(w.name).includes(norm(q.trim()))), [workers, q]);
+  const toggle = (id: string) => setSelected(s => (s.includes(id) ? s.filter(x => x !== id) : s.length >= MAX_COMPARE_WORKERS ? s : [...s, id]));
+  const close = () => { setPickOpen(false); setQ(''); };
+  const pickLabel = selected.length === 0 ? t.all : selected.map(id => workers.find(w => w.id === id)?.name ?? '').join(', ');
+
+  const max = Math.max(1, ...rows.map(r => value(0, r.key).gross));
+  const yearCur = yearTotal(0, year);
+  const yearPrev = yearTotal(0, year - 1);
+  const modes: [CompareMode, string][] = [['month', t.monthly], ['period', t.byPeriod], ['year', t.yearly]];
+  const rowHead = mode === 'month' ? t.monthly : mode === 'period' ? t.byPeriod : t.yearly;
 
   return (
     <div>
-      <div className="relative mb-3 w-full max-w-sm">
+      <div className="relative mb-3 w-full max-w-md">
         <button type="button" onClick={() => setPickOpen(o => !o)} aria-expanded={pickOpen}
-          className="w-full flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-ink shadow-sm hover:bg-surface">
-          <span className="truncate">{workers.find(w => w.id === worker)?.name ?? t.all}</span>
+          className={`w-full flex items-center justify-between rounded-2xl border bg-card px-4 py-2.5 text-sm font-semibold text-ink shadow-sm hover:bg-surface ${pickOpen ? 'relative z-20 border-primary ring-2 ring-primary' : 'border-border'}`}>
+          <span className="truncate">{pickLabel}</span>
           <ChevronDown size={16} className="text-muted shrink-0" />
         </button>
         {pickOpen ? (
           <>
-            <div className="fixed inset-0 z-10" onClick={() => { setPickOpen(false); setQ(''); }} />
+            <div className="fixed inset-0 z-10 bg-black/30" onClick={close} />
             <div className="absolute left-0 right-0 top-full mt-2 z-20 bg-card rounded-2xl border border-border-soft shadow-lg p-2">
               <div className="relative mb-1">
                 <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
                 <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder={t.searchWorker}
-                  onKeyDown={e => { if (e.key === 'Enter' && shown[0]) pick(shown[0].id); if (e.key === 'Escape') { setPickOpen(false); setQ(''); } }}
+                  onKeyDown={e => { if (e.key === 'Enter' && shown[0]) toggle(shown[0].id); if (e.key === 'Escape') close(); }}
                   className="w-full rounded-xl border border-border bg-surface pl-9 pr-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
               </div>
-              <div className="max-h-72 overflow-y-auto" role="listbox">
-                {shown.length === 0 ? <p className="text-sm text-faint px-3 py-3">{t.noMatch}</p> : shown.map(w => (
-                  <button key={w.id ?? 'all'} type="button" role="option" aria-selected={worker === w.id} onClick={() => pick(w.id)}
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm text-left hover:bg-surface ${worker === w.id ? 'text-primary font-semibold' : 'text-ink'}`}>
-                    <span className="truncate">{w.name}</span>
-                    {worker === w.id ? <Check size={15} /> : null}
-                  </button>
-                ))}
+              <p className="text-[11px] text-faint px-3 py-1">{t.maxWorkers.replace('{{n}}', String(MAX_COMPARE_WORKERS))}</p>
+              <div className="max-h-72 overflow-y-auto" role="listbox" aria-multiselectable>
+                <button type="button" role="option" aria-selected={selected.length === 0} onClick={() => setSelected([])}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm text-left hover:bg-surface ${selected.length === 0 ? 'text-primary font-semibold' : 'text-ink'}`}>
+                  <span>{t.all}</span>
+                  {selected.length === 0 ? <Check size={15} /> : null}
+                </button>
+                {shown.length === 0 ? <p className="text-sm text-faint px-3 py-3">{t.noMatch}</p> : shown.map(w => {
+                  const on = selected.includes(w.id);
+                  const full4 = !on && selected.length >= MAX_COMPARE_WORKERS;
+                  return (
+                    <button key={w.id} type="button" role="option" aria-selected={on} disabled={full4} onClick={() => toggle(w.id)}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-left text-ink hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent">
+                      <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${on ? 'bg-primary border-primary' : 'border-border'}`}>
+                        {on ? <Check size={11} className="text-white" /> : null}
+                      </span>
+                      <span className={`truncate ${on ? 'font-semibold' : ''}`}>{w.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex justify-end pt-1">
+                <button type="button" onClick={close} className="px-3 py-1.5 rounded-lg text-sm font-semibold text-primary hover:bg-primary/10">{t.done}</button>
               </div>
             </div>
           </>
@@ -74,23 +92,34 @@ export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) 
 
       <div className="flex items-center gap-3 mb-4 flex-wrap">
         <div className="inline-flex rounded-xl border border-border bg-card p-0.5">
-          {(['month', 'year'] as const).map(m => (
+          {modes.map(([m, label]) => (
             <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m}
               className={`px-4 py-1.5 rounded-lg text-sm font-semibold ${mode === m ? 'bg-primary text-white' : 'text-muted hover:text-ink'}`}>
-              {m === 'month' ? t.monthly : t.yearly}
+              {label}
             </button>
           ))}
         </div>
-        {mode === 'month' ? (
+        {mode !== 'year' ? (
           <div className="flex items-center gap-3 bg-card rounded-2xl border border-border-soft shadow-sm px-3 py-2">
             <button type="button" onClick={() => setYear(y => y - 1)} aria-label={String(year - 1)} className="p-1 rounded-lg hover:bg-surface text-muted">
               <ChevronLeft size={18} />
             </button>
-            <div>
-              <p className="text-xs text-faint">{t.yearTotal} {year}</p>
-              <p className="text-lg font-bold text-primary tabular-nums">{fmt(yearCur)}</p>
-              <p className="text-xs text-muted">{delta(yearCur, yearPrev)} {t.vsPrevYear} ({fmt(yearPrev)})</p>
-            </div>
+            {multi ? (
+              <div>
+                <p className="text-xs text-faint">{t.yearTotal} {year}</p>
+                <div className="flex flex-wrap gap-x-4">
+                  {series.map((s, i) => (
+                    <p key={s.id ?? i} className="text-sm text-ink"><span className="font-semibold">{s.name}</span> <span className="tabular-nums">{fmtExact(yearTotal(i, year))}</span></p>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div>
+                <p className="text-xs text-faint">{t.yearTotal} {year}</p>
+                <p className="text-lg font-bold text-primary tabular-nums">{fmt(yearCur)}</p>
+                <p className="text-xs text-muted">{delta(yearCur, yearPrev)} {t.vsPrevYear} ({fmt(yearPrev)})</p>
+              </div>
+            )}
             <button type="button" onClick={() => setYear(y => Math.min(thisYear, y + 1))} disabled={year >= thisYear} aria-label={String(year + 1)}
               className="p-1 rounded-lg hover:bg-surface text-muted disabled:opacity-30">
               <ChevronRight size={18} />
@@ -101,35 +130,71 @@ export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) 
 
       {rows.length === 0 ? (
         <p className="text-sm text-faint text-center py-12">{t.empty}</p>
+      ) : multi ? (
+        <div className="bg-card rounded-2xl border border-border-soft shadow-sm overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs text-faint border-b border-border-soft">
+                <th className="px-4 py-2.5 font-semibold">{rowHead}</th>
+                {series.map((s, i) => <th key={s.id ?? i} className="px-4 py-2.5 font-semibold text-right whitespace-nowrap">{s.name}</th>)}
+                <th className="px-4 py-2.5 font-semibold text-right">{t.difference}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => {
+                const amounts = series.map((_, i) => value(i, r.key).gross);
+                const off = amountsDiffer(amounts);
+                return (
+                  <tr key={r.key} className={`border-b border-border-soft last:border-0 ${off ? 'bg-amber-500/10' : ''}`}>
+                    <td className="px-4 py-2.5 min-w-[150px]">
+                      <p className="font-semibold text-ink capitalize">{r.label}</p>
+                      {off ? <p className="text-[11px] font-semibold text-amber-600">{t.mismatch}</p> : null}
+                    </td>
+                    {amounts.map((a, i) => <td key={i} className="px-4 py-2.5 text-right font-bold text-ink tabular-nums whitespace-nowrap">{fmtExact(a)}</td>)}
+                    <td className={`px-4 py-2.5 text-right font-semibold tabular-nums whitespace-nowrap ${off ? 'text-amber-600' : 'text-faint'}`}>
+                      {off ? fmtExact(Math.max(...amounts) - Math.min(...amounts)) : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <div className="bg-card rounded-2xl border border-border-soft shadow-sm overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-faint border-b border-border-soft">
-                <th className="px-4 py-2.5 font-semibold">{mode === 'month' ? t.monthly : t.yearly}</th>
-                <th className="px-4 py-2.5 font-semibold text-right">{full.dashboard.reports.payroll.historyTotalLabel}</th>
-                <th className="px-4 py-2.5 font-semibold text-right">{full.dashboard.reports.payroll.totalHours}</th>
-                {mode === 'month' ? <th className="px-4 py-2.5 font-semibold text-right">{t.vsPrevMonth}</th> : null}
-                <th className="px-4 py-2.5 font-semibold text-right">{t.vsPrevYear}</th>
+                <th className="px-4 py-2.5 font-semibold">{rowHead}</th>
+                <th className="px-4 py-2.5 font-semibold text-right">{p.historyTotalLabel}</th>
+                <th className="px-4 py-2.5 font-semibold text-right">{p.totalHours}</th>
+                <th className="px-4 py-2.5 font-semibold text-right">{mode === 'period' ? t.vsPrevPeriod : mode === 'year' ? t.vsPrevYear : t.vsPrevMonth}</th>
+                {mode === 'month' ? <th className="px-4 py-2.5 font-semibold text-right">{t.vsPrevYear}</th> : null}
               </tr>
             </thead>
             <tbody>
-              {rows.map(r => (
-                <tr key={r.key} className="border-b border-border-soft last:border-0">
-                  <td className="px-4 py-2.5 min-w-[160px]">
-                    <p className="font-semibold text-ink capitalize">{label(r)}</p>
-                    <div className="h-1.5 rounded-full bg-surface mt-1 overflow-hidden">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${(r.cur.gross / max) * 100}%` }} />
-                    </div>
-                  </td>
-                  <td className="px-4 py-2.5 text-right font-bold text-ink tabular-nums">{fmt(r.cur.gross)}</td>
-                  <td className="px-4 py-2.5 text-right text-muted tabular-nums">{Math.round(r.cur.hours * 100) / 100}</td>
-                  {mode === 'month' ? <td className="px-4 py-2.5 text-right text-muted tabular-nums">{delta(r.cur.gross, r.prev.gross)}</td> : null}
-                  <td className="px-4 py-2.5 text-right text-muted tabular-nums">
-                    {delta(r.cur.gross, r.prevYear.gross)} <span className="text-faint">({fmt(r.prevYear.gross)})</span>
-                  </td>
-                </tr>
-              ))}
+              {rows.map(r => {
+                const cur = value(0, r.key);
+                const ly = lastYearKey(r.key);
+                return (
+                  <tr key={r.key} className="border-b border-border-soft last:border-0">
+                    <td className="px-4 py-2.5 min-w-[160px]">
+                      <p className="font-semibold text-ink capitalize">{r.label}</p>
+                      <div className="h-1.5 rounded-full bg-surface mt-1 overflow-hidden">
+                        <div className="h-full rounded-full bg-primary" style={{ width: `${(cur.gross / max) * 100}%` }} />
+                      </div>
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-bold text-ink tabular-nums">{fmt(cur.gross)}</td>
+                    <td className="px-4 py-2.5 text-right text-muted tabular-nums">{Math.round(cur.hours * 100) / 100}</td>
+                    <td className="px-4 py-2.5 text-right text-muted tabular-nums">{delta(cur.gross, value(0, prevKey(r.key)).gross)}</td>
+                    {ly ? (
+                      <td className="px-4 py-2.5 text-right text-muted tabular-nums">
+                        {delta(cur.gross, value(0, ly).gross)} <span className="text-faint">({fmt(value(0, ly).gross)})</span>
+                      </td>
+                    ) : null}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

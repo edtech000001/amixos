@@ -33,7 +33,7 @@ import { renderInvoiceEmail } from '@amixos/shared/lib/invoiceEmail';
 import { memberNameMap } from '@amixos/shared/lib/memberNames';
 import { insertInvoiceUnique, removeJobFromInvoice, placeholderQtyFor, fetchClientDraftInvoices, addJobsToInvoice, type ClientDraftInvoice, computeTotals } from '@amixos/shared/lib/invoicing';
 import { can } from '@amixos/shared/lib/permissions';
-import { canPauseStatus, fetchPauseLog, fetchPauseReasons, fetchPauseSummary, formatDuration, formatPauseSummary, logPauseEnd, logPauseStart, pausePatch, resumePatch, type PauseEpisode, type PauseReason, type PauseSummary } from '@amixos/shared/lib/jobPause';
+import { canPauseStatus, fetchPauseLog, fetchPauseReasons, fetchPauseSummary, formatDuration, formatPauseSummary, logPauseEnd, logPauseStart, pausePatch, resumePatch, type PauseEpisode, type PauseReason, type PauseSummary, PAUSABLE_STATUSES } from '@amixos/shared/lib/jobPause';
 import { estimateJobLaborCost, type JobLaborEstimate } from '@amixos/shared/lib/payroll';
 import { rowToPriceSheetItem, autopriceLine, suggestPriceItem, matchingAddons, extractQuantity, type PriceSheetItem, type PriceSheetRow } from '@amixos/shared/lib/priceSheet';
 import { formatDateLong, formatDateTimeLong, formatTime12h, formatStamp, formatNumberGrouped, todayLocalISO } from '@amixos/shared/lib/format';
@@ -310,6 +310,9 @@ export default function TrabajoDetailPage({ params }: { params: { id: string } }
     if (newStatus === 'in_progress') update.in_progress_at = now;
     if (newStatus === 'completed') update.completed_at = now;
     if (newStatus === 'invoiced') update.invoiced_at = now;
+    // Back into active work → out of the archive (an archived job set to
+    // "in progress" kept hiding under Archived).
+    if (job.archived_at && (PAUSABLE_STATUSES as readonly string[]).includes(newStatus)) update.archived_at = null;
     // Surface failures instead of silently reverting — e.g. a missing column
     // (un-run migration) makes Postgres reject the whole UPDATE, which used to
     // look like "status didn't save" once the page reloaded.

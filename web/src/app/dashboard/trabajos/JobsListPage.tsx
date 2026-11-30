@@ -1,5 +1,6 @@
 'use client';
 
+import { useDataChanged } from '@/lib/dataChanged';
 import { useSplitDetailId } from '@/components/dashboard/SplitSection';
 import { todayLocalISO } from '@amixos/shared/lib/format';
 export const dynamic = 'force-dynamic';
@@ -600,6 +601,9 @@ export default function TrabajosPage() {
     () => normalizeJobAlertThresholds(business?.job_alert_thresholds),
     [business?.job_alert_thresholds],
   );
+
+  // Split view: refresh when the detail pane on the right saves something.
+  useDataChanged(['jobs', 'job_', 'clients'], () => reload(), !!splitActiveId);
 
   return (
     <>

@@ -127,3 +127,35 @@ export function buildHistoryRangePresets(
     { key: 'lastYear', label: labels.lastYear, from: `${now.getFullYear() - 1}-01-01`, to: `${now.getFullYear() - 1}-12-31` },
   ];
 }
+
+export interface PayPeriodOption { from: string; to: string; label: string; group: string; current: boolean }
+
+/** Every pay period from the current one back ~`monthsBack` months, newest
+ *  first — the period picker in Payroll and the history date filter. */
+export function buildPayPeriodOptions(
+  payPeriod: { frequency: unknown; anchorDate: unknown; customDays?: unknown } | undefined,
+  dateLocale: string,
+  monthsBack = 13,
+): PayPeriodOption[] {
+  if (!payPeriod) return [];
+  const freq = normalizeFrequency(payPeriod.frequency);
+  const anchor = parsePayrollAnchor(payPeriod.anchorDate);
+  const cd = payPeriod.customDays != null ? normalizeCustomDays(payPeriod.customDays) : null;
+  const stop = new Date();
+  stop.setMonth(stop.getMonth() - monthsBack);
+  const now = new Date();
+  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+  const out: PayPeriodOption[] = [];
+  for (let o = 0; o > -400; o--) {
+    const p = getPayrollPeriod(freq, now, o, anchor, cd);
+    if (p.end < stop) break;
+    out.push({
+      from: p.startStr,
+      to: p.endStr,
+      label: `${p.start.toLocaleDateString(dateLocale, opts)} – ${p.end.toLocaleDateString(dateLocale, { ...opts, year: 'numeric' })}`,
+      group: p.end.toLocaleDateString(dateLocale, { month: 'long', year: 'numeric' }),
+      current: o === 0,
+    });
+  }
+  return out;
+}

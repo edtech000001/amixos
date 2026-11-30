@@ -48,6 +48,7 @@ interface PaymentRow {
   check_deducted?: number | null;
   check_added?: number | null;
   check_adjust_note?: string | null;
+  voided_at?: string | null;
 }
 
 export default function NominaPage() {
@@ -171,7 +172,8 @@ export default function NominaPage() {
         p_business_id: bid, p_start: period.startStr, p_end: period.endStr,
       }),
       // shortcut: the ledger RPC (186) predates check adjustments (277); fetched beside it until the RPC is updated.
-      supabase.from('payroll_payments').select('id, check_deducted, check_added, check_adjust_note')
+      // '*': voided_at (285) / check_* (277) may not exist yet — never break the load on a missing column.
+      supabase.from('payroll_payments').select('*')
         .eq('business_id', bid).lte('period_start', period.endStr).gte('period_end', period.startStr).limit(1000),
     ]);
     if (!inputsRes.error) {
@@ -210,7 +212,8 @@ export default function NominaPage() {
         loan_entries?: Record<string, { id: string; amount: number; note: string | null; entryDate: string }[]> | null;
       };
       const adj = new Map(((adjRes.error ? [] : adjRes.data) ?? []).map(a => [a.id as string, a]));
-      setPayments((led.payments ?? []).map(p => ({ ...p, ...adj.get(p.id) })));
+      // Voided checks (285) stay in history but don't count as paid here.
+      setPayments((led.payments ?? []).map(p => ({ ...p, ...adj.get(p.id) } as PaymentRow)).filter(p => !p.voided_at));
       const balances: Record<string, number> = {};
       for (const [k, v] of Object.entries(led.loan_balances ?? {})) balances[k] = Number(v) || 0;
       setLoanBalances(balances);
@@ -416,9 +419,13 @@ export default function NominaPage() {
     const pmtEmp = pmt?.employee_id ? employees.find(e => e.id === pmt.employee_id) : null;
     // Its deductions (loan repayment / advance) go with it — before the check,
     // whose delete would only null their link (FK on delete set null).
+    // Void, don't delete (285): the check stays in Payment history, dimmed.
+    const { error } = await supabase.from('payroll_payments')
+      .update({ voided_at: new Date().toISOString(), voided_by: user?.id ?? null })
+      .eq('id', paymentId).eq('business_id', business.id);
+    if (error) { setBusy(false); await alertMessage({ message: error.message }); return; }
     await supabase.from('employee_loans').delete().eq('payroll_payment_id', paymentId).eq('business_id', business.id);
-    await supabase.from('payroll_payments').delete().eq('id', paymentId).eq('business_id', business.id);
-    void logAudit(supabase, business.id, 'payroll.payment_deleted', 'payroll', pmt?.employee_id ?? null, {
+    void logAudit(supabase, business.id, 'payroll.payment_voided', 'payroll', pmt?.employee_id ?? null, {
       name: pmtEmp ? `${pmtEmp.first_name} ${pmtEmp.last_name}` : undefined,
       amount: pmt?.gross_pay ?? undefined,
       period_start: period.startStr,
@@ -434,13 +441,15 @@ export default function NominaPage() {
     // match, so it still targets the right snapshot after an anchor change).
     const clearedIds = payments.filter(x => x.employee_id === employeeId).map(x => x.id);
     if (clearedIds.length) {
+      // Void, don't delete (285) — same as a single check.
+      const { error } = await supabase.from('payroll_payments')
+        .update({ voided_at: new Date().toISOString(), voided_by: user?.id ?? null })
+        .in('id', clearedIds).eq('business_id', business.id);
+      if (error) { setBusy(false); await alertMessage({ message: error.message }); return; }
       await supabase.from('employee_loans').delete().in('payroll_payment_id', clearedIds).eq('business_id', business.id);
     }
-    await supabase.from('payroll_payments').delete()
-      .eq('business_id', business.id).eq('employee_id', employeeId)
-      .lte('period_start', period.endStr).gte('period_end', period.startStr);
     const clearedEmp = employees.find(e => e.id === employeeId);
-    void logAudit(supabase, business.id, 'payroll.payments_cleared', 'payroll', employeeId, {
+    void logAudit(supabase, business.id, 'payroll.payments_voided', 'payroll', employeeId, {
       name: clearedEmp ? `${clearedEmp.first_name} ${clearedEmp.last_name}` : undefined,
       period_start: period.startStr,
     });

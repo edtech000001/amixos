@@ -6,13 +6,13 @@
 // landing spot for future features (filters, export, per-worker view…).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Search, X, Check, Trash2, Calendar, Wrench, Truck, Clock } from 'lucide-react';
+import { ChevronLeft, Search, X, Check, Trash2, Calendar, Wrench, Truck, Clock, ChevronDown } from 'lucide-react';
 import { useLang } from '../../i18n';
 import { SkeletonList, SkeletonCard } from '../../ui/Skeleton';
 import { FilteredEmpty } from '../../ui/FilteredEmpty';
 import { usePersistedSearch } from '../../lib/usePersistedSearch';
 import { confirm } from '../../ui/confirmBus';
-import { buildHistoryRangePresets } from '../../lib/dateRangePresets';
+import { buildHistoryRangePresets, buildPayPeriodOptions, type PayPeriodOption } from '../../lib/dateRangePresets';
 import type { PayrollBreakdown } from '../../lib/payroll';
 import { Tooltip } from '../../ui/Tooltip';
 import { PayrollCompare } from './PayrollCompare';
@@ -39,6 +39,8 @@ export interface PayrollHistoryEntry {
   deducted?: number;
   added?: number;
   adjustNote?: string | null;
+  /** Voided check (migration 285): shown dimmed, never counted in totals. */
+  voidedAt?: string | null;
 }
 
 export interface PayrollHistoryScreenProps {
@@ -89,6 +91,12 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
   const dateActive = !!(dateFrom || dateTo);
   // Recomputed per render so a tab left open past midnight stays correct.
   const presets = buildHistoryRangePresets(t.historyPresets, payPeriod);
+  const [periodListOpen, setPeriodListOpen] = useState(false);
+  // Pay-period picker inside the date filter: every period back ~13 months, by month.
+  const periodGroups = buildPayPeriodOptions(payPeriod, dateLocale).reduce<{ group: string; items: PayPeriodOption[] }[]>((acc, o) => {
+    if (acc[acc.length - 1]?.group === o.group) acc[acc.length - 1].items.push(o); else acc.push({ group: o.group, items: [o] });
+    return acc;
+  }, []);
   const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const filtered = useMemo(() => {
     const q = norm(search.trim());
@@ -154,8 +162,10 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
 
   // Summary of whatever is currently shown — "worker X earned $Y all time"
   // is just: search the worker, read this line. Add dates for a range.
-  const shownTotal = filtered.reduce((sum, h) => sum + h.grossPay, 0);
-  const shownHours = filtered.reduce((sum, h) => sum + h.hours + h.driverHours, 0);
+  // Voided checks stay listed (dimmed) but never count.
+  const live = filtered.filter(h => !h.voidedAt);
+  const shownTotal = live.reduce((sum, h) => sum + h.grossPay, 0);
+  const shownHours = live.reduce((sum, h) => sum + h.hours + h.driverHours, 0);
 
   // Multi-select + bulk delete.
   const [selectMode, setSelectMode] = useState(false);
@@ -207,6 +217,9 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
             <div className="flex items-start justify-between mb-4">
               <div>
                 <p className="text-lg font-bold text-ink">{d.entry.name}</p>
+                {d.entry.voidedAt ? (
+                  <p className="text-xs font-bold text-red-500 mb-0.5">{t.voidedOn.replace('{{date}}', fmtDay(d.entry.voidedAt))}</p>
+                ) : null}
                 <p className="text-sm text-muted">
                   {fmt(d.entry.grossPay)} · {Math.round(d.entry.hours * 100) / 100} h
                   {' · '}
@@ -301,7 +314,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
         )}
       </div>
 
-      {compare ? <PayrollCompare entries={entries} /> : <>
+      {compare ? <PayrollCompare entries={entries.filter(e => !e.voidedAt)} /> : <>
 
       {/* Search + date range + select */}
       <div className="flex items-center gap-2 mb-3 flex-wrap">
@@ -321,6 +334,13 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
             </button>
           ) : null}
         </div>
+        {/* One click clears search + date range. */}
+        {narrowed ? (
+          <button type="button" onClick={clearNarrowing} title={full.common.filteredEmpty.clear} aria-label={full.common.filteredEmpty.clear}
+            className="shrink-0 flex items-center justify-center p-2.5 rounded-2xl border border-primary bg-primary/10 text-primary shadow-sm hover:bg-primary/20">
+            <X size={16} />
+          </button>
+        ) : null}
         {/* Date range — same calendar popover as the invoices list. */}
         <div className="relative shrink-0">
           <button
@@ -335,8 +355,8 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
           </button>
           {dateOpen ? (
             <>
-              <div className="fixed inset-0 z-10" onClick={() => setDateOpen(false)} />
-              <div className="absolute right-0 top-full mt-2 z-20 w-72 bg-card rounded-2xl border border-border-soft shadow-lg p-4">
+              <div className="fixed inset-0 z-10 bg-black/30" onClick={() => setDateOpen(false)} />
+              <div className="absolute right-0 top-full mt-2 z-20 w-80 max-h-[80vh] overflow-y-auto bg-card rounded-2xl border border-border-soft shadow-lg p-4">
                 <p className="text-[11px] font-semibold text-faint uppercase tracking-wider mb-2">{fullDate.title}</p>
                 <div className="flex flex-wrap gap-1.5 mb-3">
                   {presets.map(pr => {
@@ -355,6 +375,35 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
                     );
                   })}
                 </div>
+                {periodGroups.length ? (
+                  <div className="mb-3">
+                    <button type="button" onClick={() => setPeriodListOpen(o => !o)} aria-expanded={periodListOpen}
+                      className="w-full flex items-center justify-between rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-ink hover:bg-surface">
+                      <span>{t.pickPeriod}</span>
+                      <ChevronDown size={14} className={`text-muted transition-transform ${periodListOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                    {periodListOpen ? (
+                      <div className="mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-border-soft p-1">
+                        {periodGroups.map(g => (
+                          <div key={g.group}>
+                            <p className="text-[10px] font-semibold text-faint uppercase tracking-wide px-2.5 pt-2 pb-1">{g.group}</p>
+                            {g.items.map(o => {
+                              const sel = dateFrom === o.from && dateTo === o.to;
+                              return (
+                                <button key={o.from} type="button" onClick={() => { setDateFrom(o.from); setDateTo(o.to); setPeriodListOpen(false); setDateOpen(false); }}
+                                  className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm text-left ${sel ? 'bg-primary/10 font-bold text-primary' : 'text-ink hover:bg-surface'}`}>
+                                  <span className={`w-2 h-2 rounded-full shrink-0 ${o.current ? 'bg-emerald-500' : sel ? 'bg-primary' : 'bg-border'}`} />
+                                  <span className="flex-1">{o.label}</span>
+                                  {o.current ? <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 text-[10px] font-bold">{t.currentPeriod}</span> : null}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 <label className="block text-xs font-medium text-muted mb-1">{fullDate.from}</label>
                 <input
                   type="date"
@@ -398,7 +447,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
       {/* Shown-total summary — reflects the current search + date range. */}
       <div className="flex items-center justify-between bg-card rounded-2xl border border-border-soft shadow-sm px-4 py-3 mb-4">
         <p className="text-xs text-muted">
-          {t.historyTotalLabel} · {t.historyPaymentsCount.replace('{{count}}', String(filtered.length))} · {Math.round(shownHours * 100) / 100} h
+          {t.historyTotalLabel} · {t.historyPaymentsCount.replace('{{count}}', String(live.length))} · {Math.round(shownHours * 100) / 100} h
         </p>
         <p className="text-base font-bold text-primary tabular-nums">{fmt(shownTotal)}</p>
       </div>
@@ -419,7 +468,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
                   {fmtDay(periodStart)} – {fmtDay(list[0].periodEnd)}
                 </p>
                 <p className="text-sm font-bold text-ink">
-                  {fmt(list.reduce((sum, e) => sum + e.grossPay, 0))}
+                  {fmt(list.reduce((sum, e) => sum + (e.voidedAt ? 0 : e.grossPay), 0))}
                 </p>
               </div>
               <div className="bg-card rounded-2xl border border-border-soft shadow-sm overflow-hidden">
@@ -437,7 +486,10 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
                       </span>
                     ) : null}
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-ink truncate">{h.name}</p>
+                      <p className={`text-sm font-semibold text-ink truncate flex items-center gap-2 ${h.voidedAt ? 'opacity-50' : ''}`}>
+                        <span className="truncate">{h.name}</span>
+                        {h.voidedAt ? <span className="shrink-0 px-2 py-0.5 rounded-full bg-red-500/15 text-red-500 text-[10px] font-bold">{t.voidedTag}</span> : null}
+                      </p>
                       <p className="text-xs text-faint">
                         {Math.round(h.hours * 100) / 100} h
                         {h.driverHours > 0 ? ` · ${Math.round(h.driverHours * 100) / 100} h ${t.driveShort}` : ''}
@@ -450,7 +502,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
                         {componentsText(h.components) ? ` · ${componentsText(h.components)}` : ''}
                       </p>
                     </div>
-                    <span className="text-sm font-bold text-ink shrink-0 tabular-nums">{fmt(h.grossPay)}</span>
+                    <span className={`text-sm font-bold text-ink shrink-0 tabular-nums ${h.voidedAt ? 'opacity-40 line-through' : ''}`}>{fmt(h.grossPay)}</span>
                   </div>
                 ))}
               </div>

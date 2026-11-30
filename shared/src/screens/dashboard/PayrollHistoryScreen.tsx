@@ -12,7 +12,7 @@ import { useThemeColors } from '../../theme';
 import { usePersistedSearch } from '../../lib/usePersistedSearch';
 import { DateRangeSheet } from '../../ui/DateRangeSheet';
 import { FilteredEmpty } from '../../ui/FilteredEmpty';
-import { buildHistoryRangePresets } from '../../lib/dateRangePresets';
+import { buildHistoryRangePresets, buildPayPeriodOptions } from '../../lib/dateRangePresets';
 import type { PayrollBreakdown } from '../../lib/payroll';
 import { formatNumberGrouped } from '../../lib/format';
 import { useSheetSides } from '../../ui/useSheetSides';
@@ -40,6 +40,8 @@ export interface PayrollHistoryEntry {
   deducted?: number;
   added?: number;
   adjustNote?: string | null;
+  /** Voided check (migration 285): shown dimmed, never counted in totals. */
+  voidedAt?: string | null;
 }
 
 export interface PayrollHistoryScreenProps {
@@ -139,8 +141,10 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
 
   // Summary of whatever is currently shown — "worker X earned $Y all time"
   // is just: search the worker, read this line. Add dates for a range.
-  const shownTotal = filtered.reduce((sum, h) => sum + h.grossPay, 0);
-  const shownHours = filtered.reduce((sum, h) => sum + h.hours + h.driverHours, 0);
+  // Voided checks stay listed (dimmed) but never count.
+  const live = filtered.filter(h => !h.voidedAt);
+  const shownTotal = live.reduce((sum, h) => sum + h.grossPay, 0);
+  const shownHours = live.reduce((sum, h) => sum + h.hours + h.driverHours, 0);
 
   // Multi-select + bulk delete.
   const [selectMode, setSelectMode] = useState(false);
@@ -194,6 +198,9 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
             <View className="flex-row items-start justify-between mb-4">
               <View className="flex-1 pr-3">
                 <Text className="text-lg font-bold text-ink">{d.entry.name}</Text>
+                {d.entry.voidedAt ? (
+                  <Text className="text-xs font-bold text-red-500 mb-0.5">{t.voidedOn.replace('{{date}}', fmtDay(d.entry.voidedAt))}</Text>
+                ) : null}
                 <Text className="text-sm text-muted">
                   {fmt(d.entry.grossPay ?? 0)} · {Math.round((d.entry.hours ?? 0) * 100) / 100} h
                   {' · '}
@@ -293,40 +300,58 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
           </>
   );
 
-  const controlsRow = (
+  // One tap clears search + date range — an icon button beside the date one.
+  const clearPill = narrowed ? (
+    <Pressable onPress={clearNarrowing} hitSlop={6} accessibilityRole="button" accessibilityLabel={full.common.filteredEmpty.clear}
+      className="p-2.5 rounded-2xl border border-primary bg-primary/10 active:opacity-70">
+      <X size={16} color={c.primary} />
+    </Pressable>
+  ) : null;
+  const searchField = (
+    <View className="flex-1 flex-row items-center rounded-2xl border border-border bg-card px-3.5">
+      <Search size={16} color={c.faint} />
+      <TextInput
+        value={search}
+        onChangeText={setSearch}
+        placeholder={t.historySearchPlaceholder}
+        placeholderTextColor={c.faint}
+        autoCapitalize="none"
+        autoCorrect={false}
+        className="flex-1 px-2.5 py-2.5 text-ink" style={{ fontSize: 14 }} />
+    </View>
+  );
+  const buttons = (
     <>
-      {/* Search + select */}
-      <View className="flex-row items-center gap-2">
-        <View className="flex-1 flex-row items-center rounded-2xl border border-border bg-card px-3.5">
-          <Search size={16} color={c.faint} />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder={t.historySearchPlaceholder}
-            placeholderTextColor={c.faint}
-            autoCapitalize="none"
-            autoCorrect={false}
-            className="flex-1 px-2.5 py-2.5 text-ink" style={{ fontSize: 14 }} />
-        </View>
-        {/* Date range — same calendar sheet as the invoices list. */}
+      {clearPill}
+      {/* Date range — same calendar sheet as the invoices list. */}
+      <Pressable
+        onPress={() => setDateOpen(true)}
+        className={`p-2.5 rounded-2xl border ${dateActive ? 'bg-primary/10 border-primary' : 'bg-card border-border'}`}
+      >
+        <Calendar size={16} color={dateActive ? c.primary : c.muted} />
+      </Pressable>
+      {onDeleteEntries ? (
         <Pressable
-          onPress={() => setDateOpen(true)}
-          className={`p-2.5 rounded-2xl border ${dateActive ? 'bg-primary/10 border-primary' : 'bg-card border-border'}`}
+          onPress={() => (selectMode ? exitSelect() : setSelectMode(true))}
+          className={`px-3 py-2.5 rounded-2xl border ${selectMode ? 'bg-primary/10 border-primary' : 'bg-card border-border'}`}
         >
-          <Calendar size={16} color={dateActive ? c.primary : c.muted} />
+          <Text className={`text-sm font-semibold ${selectMode ? 'text-primary' : 'text-muted'}`}>
+            {selectMode ? t.historyCancelSelect : t.historySelect}
+          </Text>
         </Pressable>
-        {onDeleteEntries ? (
-          <Pressable
-            onPress={() => (selectMode ? exitSelect() : setSelectMode(true))}
-            className={`px-3 py-2.5 rounded-2xl border ${selectMode ? 'bg-primary/10 border-primary' : 'bg-card border-border'}`}
-          >
-            <Text className={`text-sm font-semibold ${selectMode ? 'text-primary' : 'text-muted'}`}>
-              {selectMode ? t.historyCancelSelect : t.historySelect}
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
+      ) : null}
     </>
+  );
+  // Wide: one row. Phones: clear / date / select on their own row, search full-width below.
+  const controlsRow = split ? (
+    <View className="flex-row items-center gap-2">{searchField}{buttons}</View>
+  ) : (
+    <View className="gap-2">
+      <View className="flex-row items-center justify-end gap-2">
+        {buttons}
+      </View>
+      <View className="flex-row">{searchField}</View>
+    </View>
   );
   // Split: totals as cards in the full-width band (same look as Payroll).
   const paymentsWord = t.historyPaymentsCount.replace('{{count}}', '').trim();
@@ -334,7 +359,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
     <View className="flex-row gap-3">
       {([
         [t.historyTotalLabel, fmt(shownTotal), 'text-primary'],
-        [paymentsWord.charAt(0).toUpperCase() + paymentsWord.slice(1), formatNumberGrouped(filtered.length), 'text-ink'],
+        [paymentsWord.charAt(0).toUpperCase() + paymentsWord.slice(1), formatNumberGrouped(live.length), 'text-ink'],
         [t.totalHours, formatNumberGrouped(Math.round(shownHours * 100) / 100), 'text-ink'],
       ] as const).map(([label, value, tone]) => (
         <View key={label} className="flex-1 bg-card rounded-2xl border border-border-soft shadow-sm" style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
@@ -352,7 +377,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
       {/* Shown-total summary — reflects the current search + date range. */}
       {split ? null : <View className="mx-5 mt-3 flex-row items-center justify-between bg-card rounded-2xl border border-border-soft shadow-sm px-4 py-3">
         <Text className="text-xs text-muted">
-          {t.historyTotalLabel} · {t.historyPaymentsCount.replace('{{count}}', String(filtered.length))} · {Math.round(shownHours * 100) / 100} h
+          {t.historyTotalLabel} · {t.historyPaymentsCount.replace('{{count}}', String(live.length))} · {Math.round(shownHours * 100) / 100} h
         </Text>
         <Text className="text-base font-bold text-primary tabular-nums">{fmt(shownTotal)}</Text>
       </View>}
@@ -377,7 +402,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
                   {fmtDay(periodStart)} – {fmtDay(list[0].periodEnd)}
                 </Text>
                 <Text className="text-sm font-bold text-ink">
-                  {fmt(list.reduce((sum, e) => sum + e.grossPay, 0))}
+                  {fmt(list.reduce((sum, e) => sum + (e.voidedAt ? 0 : e.grossPay), 0))}
                 </Text>
               </View>
               <View className="bg-card rounded-2xl border border-border-soft shadow-sm overflow-hidden">
@@ -395,7 +420,12 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
                       </View>
                     ) : null}
                     <View className="flex-1 min-w-0">
-                      <Text className="text-sm font-semibold text-ink" numberOfLines={1}>{h.name}</Text>
+                      <View className="flex-row items-center gap-2" style={h.voidedAt ? { opacity: 0.5 } : undefined}>
+                        <Text className="text-sm font-semibold text-ink flex-shrink" numberOfLines={1}>{h.name}</Text>
+                        {h.voidedAt ? (
+                          <View className="px-2 py-0.5 rounded-full bg-red-500/15"><Text className="text-[10px] font-bold text-red-500">{t.voidedTag}</Text></View>
+                        ) : null}
+                      </View>
                       <Text className="text-xs text-faint">
                         {Math.round(h.hours * 100) / 100} h
                         {h.driverHours > 0 ? ` · ${Math.round(h.driverHours * 100) / 100} h ${t.driveShort}` : ''}
@@ -408,7 +438,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
                         {componentsText(h.components) ? ` · ${componentsText(h.components)}` : ''}
                       </Text>
                     </View>
-                    <Text className="text-sm font-bold text-ink tabular-nums">{fmt(h.grossPay)}</Text>
+                    <Text className="text-sm font-bold text-ink tabular-nums" style={h.voidedAt ? { opacity: 0.45, textDecorationLine: 'line-through' } : undefined}>{fmt(h.grossPay)}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -435,7 +465,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
         )}
       </View>
 
-      {compare ? <PayrollCompare entries={entries} /> : null}
+      {compare ? <PayrollCompare entries={entries.filter(e => !e.voidedAt)} /> : null}
 
       {!compare && split ? (
         <View className="px-5 pt-3 pb-3 gap-3 border-b border-border-soft">
@@ -477,6 +507,9 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
         clearLabel={fullDate.clear}
         applyLabel={fullDate.apply}
         presets={buildHistoryRangePresets(t.historyPresets, payPeriod)}
+        periodOptions={buildPayPeriodOptions(payPeriod, dateLocale)}
+        periodPickLabel={t.pickPeriod}
+        currentPeriodLabel={t.currentPeriod}
       />
 
       {/* Select-mode floating pills — same scheme as the jobs list. */}

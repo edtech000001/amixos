@@ -3,7 +3,7 @@ import type { PullRefreshControl } from '../../ui/usePullRefresh';
 import { SkeletonList } from '../../ui/Skeleton';
 import { View, Text, Pressable, ScrollView, TextInput, Modal as RNModal, Alert, Keyboard, useWindowDimensions, KeyboardAvoidingView, Platform } from 'react-native';
 import { PressableScale } from '../../ui/PressableScale';
-import { ChevronLeft, ChevronRight, Check, Banknote, FileText, Landmark, X, Wrench, Truck, Clock, Settings, List, LayoutGrid, History, Trash2, Pencil, Search, ChevronDown } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Check, Banknote, FileText, Landmark, X, Wrench, Truck, Clock, Settings, List, LayoutGrid, History, Trash2, Pencil, Search, ChevronDown, Ban } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLang } from '../../i18n';
@@ -1642,8 +1642,13 @@ export function PayrollScreen({
                           </Text>
                         ) : null}
                       </View>
-                      <Pressable onPress={() => onDeletePayment(pmt.id)} disabled={busy} hitSlop={8} className="p-1.5 rounded-lg active:bg-red-500/10">
-                        <Trash2 size={15} color={c.danger} />
+                      <Pressable
+                        onPress={() => Alert.alert(t.voidPayment, t.voidConfirm.replace('{{name}}', payRow?.name ?? '').replace('{{amount}}', fmt(pmt.grossPay)).replace('{{check}}', pmt.checkNumber ? ` · ${t.checkPrefix}${pmt.checkNumber}` : ''), [
+                          { text: full.common.buttons.cancel, style: 'cancel' },
+                          { text: t.voidPayment, style: 'destructive', onPress: () => onDeletePayment(pmt.id) },
+                        ])}
+                        disabled={busy} hitSlop={8} accessibilityRole="button" accessibilityLabel={t.voidPayment} className="p-1.5 rounded-lg active:bg-red-500/10">
+                        <Ban size={15} color={c.danger} />
                       </Pressable>
                     </View>
                   ))}

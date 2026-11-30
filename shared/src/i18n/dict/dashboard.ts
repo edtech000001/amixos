@@ -3432,7 +3432,7 @@ export type DashboardDict = {
       historyDeleteConfirm: string;
       historyTotalLabel: string;
       historyPaymentsCount: string;
-      compare: { btn: string; list: string; all: string; monthly: string; yearly: string; vsPrevMonth: string; vsPrevYear: string; yearTotal: string; empty: string; searchWorker: string; noMatch: string };
+      compare: { btn: string; list: string; all: string; monthly: string; yearly: string; vsPrevMonth: string; vsPrevYear: string; yearTotal: string; empty: string; searchWorker: string; noMatch: string; byPeriod: string; vsPrevPeriod: string; difference: string; workers: string; maxWorkers: string; done: string; mismatch: string; total: string };
       historyPresets: {
         thisPeriod: string;
         lastPeriod: string;
@@ -3520,6 +3520,10 @@ export type DashboardDict = {
       confirmBtn: string;
       saveBtn: string;
       removePayment: string;
+      voidPayment: string;
+      voidConfirm: string;
+      voidedTag: string;
+      voidedOn: string;
       checkPrefix: string;
       empty: string;
       // Worker hours breakdown
@@ -6984,7 +6988,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
         historyDeleteConfirm: '¿Eliminar {{count}} pago(s) del historial? Esta acción no se puede deshacer.',
         historyTotalLabel: 'Total mostrado',
         historyPaymentsCount: '{{count}} pagos',
-        compare: { btn: 'Comparar', list: 'Pagos', all: 'Todos', monthly: 'Por mes', yearly: 'Por año', vsPrevMonth: 'vs mes anterior', vsPrevYear: 'vs año anterior', yearTotal: 'Total del año', empty: 'Aún no hay pagos guardados.', searchWorker: 'Buscar trabajador…', noMatch: 'Sin resultados' },
+        compare: { btn: 'Comparar', list: 'Pagos', all: 'Todos', monthly: 'Por mes', yearly: 'Por año', vsPrevMonth: 'vs mes anterior', vsPrevYear: 'vs año anterior', yearTotal: 'Total del año', empty: 'Aún no hay pagos guardados.', searchWorker: 'Buscar trabajador…', noMatch: 'Sin resultados', byPeriod: 'Por período', vsPrevPeriod: 'vs período anterior', difference: 'Diferencia', workers: 'trabajadores', maxWorkers: 'Hasta {{n}} trabajadores', done: 'Listo', mismatch: 'No coinciden', total: 'Total' },
         historyPresets: {
           thisPeriod: 'Este período de pago',
           lastPeriod: 'Período anterior',
@@ -7007,8 +7011,8 @@ export const dashboard: Record<Locale, DashboardDict> = {
         manualWorkerLabel: 'Empleado',
         manualSelectWorker: 'Seleccionar empleado',
         manualPeriodLabel: 'Período de pago',
-        clearPaymentsLabel: 'Eliminar todos los pagos',
-        clearPaymentsConfirm: '¿Eliminar todos los pagos registrados de este período para {{name}}?',
+        clearPaymentsLabel: 'Anular todos los pagos',
+        clearPaymentsConfirm: '¿Anular todos los pagos de este período para {{name}}? Se quedan en el historial marcados como anulados.',
         totalPending: 'Pendiente por pagar',
         ofTotal: 'de {{total}}',
         bonusLabel: 'Bono (opcional)',
@@ -7072,6 +7076,10 @@ export const dashboard: Record<Locale, DashboardDict> = {
         confirmBtn: 'Confirmar',
         saveBtn: 'Guardar cambios',
         removePayment: 'Quitar pago',
+        voidPayment: 'Anular pago',
+        voidConfirm: '¿Anular este pago? {{name}} · {{amount}}{{check}}. Se queda en el historial marcado como anulado y deja de contar en los totales.',
+        voidedTag: 'Anulado',
+        voidedOn: 'Anulado el {{date}}',
         checkPrefix: 'Cheque #',
         empty: 'No hay trabajadores con horas.',
         breakdownHours: 'Desglose de horas',
@@ -10567,7 +10575,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
         historyDeleteConfirm: 'Delete {{count}} payment(s) from history? This cannot be undone.',
         historyTotalLabel: 'Shown total',
         historyPaymentsCount: '{{count}} payments',
-        compare: { btn: 'Compare', list: 'Payments', all: 'Everyone', monthly: 'Monthly', yearly: 'Yearly', vsPrevMonth: 'vs last month', vsPrevYear: 'vs last year', yearTotal: 'Year total', empty: 'No saved payments yet.', searchWorker: 'Search worker…', noMatch: 'No matches' },
+        compare: { btn: 'Compare', list: 'Payments', all: 'Everyone', monthly: 'Monthly', yearly: 'Yearly', vsPrevMonth: 'vs last month', vsPrevYear: 'vs last year', yearTotal: 'Year total', empty: 'No saved payments yet.', searchWorker: 'Search worker…', noMatch: 'No matches', byPeriod: 'By pay period', vsPrevPeriod: 'vs last period', difference: 'Difference', workers: 'workers', maxWorkers: 'Up to {{n}} workers', done: 'Done', mismatch: "Don't match", total: 'Total' },
         historyPresets: {
           thisPeriod: 'This pay period',
           lastPeriod: 'Last pay period',
@@ -10590,8 +10598,8 @@ export const dashboard: Record<Locale, DashboardDict> = {
         manualWorkerLabel: 'Employee',
         manualSelectWorker: 'Select employee',
         manualPeriodLabel: 'Pay period',
-        clearPaymentsLabel: 'Delete all payments',
-        clearPaymentsConfirm: 'Delete all recorded payments for {{name}} in this period?',
+        clearPaymentsLabel: 'Void all payments',
+        clearPaymentsConfirm: 'Void all payments for {{name}} in this period? They stay in Payment history marked as voided.',
         totalPending: 'Pending to pay',
         ofTotal: 'of {{total}}',
         bonusLabel: 'Bonus (optional)',
@@ -10655,6 +10663,10 @@ export const dashboard: Record<Locale, DashboardDict> = {
         confirmBtn: 'Confirm',
         saveBtn: 'Save changes',
         removePayment: 'Remove payment',
+        voidPayment: 'Void payment',
+        voidConfirm: 'Void this payment? {{name}} · {{amount}}{{check}}. It stays in Payment history marked as voided and stops counting toward totals.',
+        voidedTag: 'Voided',
+        voidedOn: 'Voided on {{date}}',
         checkPrefix: 'Check #',
         empty: 'No workers with hours.',
         breakdownHours: 'Hours breakdown',

@@ -1,76 +1,91 @@
-// Payroll history → Compare: one worker (or everyone) month by month, each
-// month vs the month before and the same month last year; or year over year.
-// Web twin: PayrollCompare.web.tsx — keep both in sync.
+// Payroll history → Compare: one worker (or everyone) by month / pay period /
+// year with changes vs the previous row and last year — or up to 4 workers
+// side by side, rows whose amounts don't match highlighted.
+// Web twin: PayrollCompare.web.tsx (same data hook) — keep both in sync.
 
 import { useMemo, useState } from 'react';
-import { View, Text, Pressable, ScrollView } from 'react-native';
-import { ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { View, Text, Pressable, ScrollView, TextInput, Modal as RNModal } from 'react-native';
+import { ChevronLeft, ChevronRight, ChevronDown, Check, Search } from 'lucide-react-native';
 import { useLang } from '../../i18n';
 import { useThemeColors } from '../../theme';
-import { payrollByMonth, monthRows, yearRows, pctChange, payrollWorkers, type CompareRow } from '../../lib/payrollCompare';
+import { pctChange, amountsDiffer } from '../../lib/payrollCompare';
+import { SHEET_BACKDROP } from '../../ui/sheetBackdrop';
+import { useSheetSides } from '../../ui/useSheetSides';
 import type { PayrollHistoryEntry } from './PayrollHistoryScreen';
-import { Select } from '../../ui/Select';
+import { usePayrollCompare, MAX_COMPARE_WORKERS, type CompareMode } from './usePayrollCompare';
 
 const fmt = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
+const fmtExact = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 const delta = (cur: number, prev: number) => {
   const p = pctChange(cur, prev);
   return p === null ? '—' : `${p >= 0 ? '▲' : '▼'} ${Math.abs(p).toFixed(0)}%`;
 };
+const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) {
   const { t: full } = useLang();
   const c = useThemeColors();
+  const sheetSides = useSheetSides();
   const t = full.dashboard.reports.payroll.compare;
-  const dateLocale = full.dashboard.dateLocale;
-  const workers = useMemo(() => payrollWorkers(entries), [entries]);
-  const [worker, setWorker] = useState<string | null>(null);
-  const [mode, setMode] = useState<'month' | 'year'>('month');
-  const byMonth = useMemo(() => payrollByMonth(entries, worker), [entries, worker]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [mode, setMode] = useState<CompareMode>('month');
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
-  const nowKey = new Date().toISOString().slice(0, 7);
+  const { workers, series, rows, value, prevKey, lastYearKey, yearTotal } = usePayrollCompare(entries, selected, mode, year, full.dashboard.dateLocale);
+  const multi = series.length > 1;
 
-  // Month view: hide months still ahead this year; newest first.
-  const rows: CompareRow[] = mode === 'month'
-    ? monthRows(byMonth, year).filter(r => r.key <= nowKey).reverse()
-    : yearRows(byMonth);
-  const max = Math.max(1, ...rows.map(r => r.cur.gross));
-  const yearCur = monthRows(byMonth, year).reduce((s, r) => s + r.cur.gross, 0);
-  const yearPrev = monthRows(byMonth, year).reduce((s, r) => s + r.prevYear.gross, 0);
-  const label = (r: CompareRow) => mode === 'year' ? r.key
-    : new Date(`${r.key}-01T00:00:00`).toLocaleDateString(dateLocale, { month: 'long' });
+  const [pickOpen, setPickOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const shown = useMemo(() => workers.filter(w => !q.trim() || norm(w.name).includes(norm(q.trim()))), [workers, q]);
+  const toggle = (id: string) => setSelected(s => (s.includes(id) ? s.filter(x => x !== id) : s.length >= MAX_COMPARE_WORKERS ? s : [...s, id]));
+  const pickLabel = selected.length === 0 ? t.all
+    : selected.length === 1 ? (workers.find(w => w.id === selected[0])?.name ?? '')
+    : `${selected.length} ${t.workers}`;
+
+  const max = Math.max(1, ...rows.map(r => value(0, r.key).gross));
+  const yearCur = yearTotal(0, year);
+  const yearPrev = yearTotal(0, year - 1);
+  const modes: [CompareMode, string][] = [['month', t.monthly], ['period', t.byPeriod], ['year', t.yearly]];
 
   return (
     <ScrollView contentContainerClassName="px-5 py-4 pb-24">
-      <Select
-        value={worker ?? ''}
-        onValueChange={v => setWorker(v || null)}
-        options={[{ value: '', label: t.all }, ...workers.map(w => ({ value: w.id, label: w.name }))]}
-        searchable
-        searchPlaceholder={t.searchWorker}
-        searchEmptyText={t.noMatch}
-        containerClassName="mb-3"
-      />
+      {/* Worker picker — several at once compares them side by side. */}
+      <Pressable onPress={() => setPickOpen(true)} accessibilityRole="button"
+        className="flex-row items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 mb-3">
+        <Text className="text-sm font-semibold text-ink flex-1" numberOfLines={1}>{pickLabel}</Text>
+        <ChevronDown size={18} color={c.muted} />
+      </Pressable>
 
       <View className="flex-row gap-2 mb-3">
-        {(['month', 'year'] as const).map(m => (
+        {modes.map(([m, label]) => (
           <Pressable key={m} onPress={() => setMode(m)}
             className={`flex-1 py-2 rounded-xl border items-center ${mode === m ? 'bg-primary border-primary' : 'bg-card border-border'}`}>
-            <Text className={`text-sm font-semibold ${mode === m ? 'text-white' : 'text-muted'}`}>{m === 'month' ? t.monthly : t.yearly}</Text>
+            <Text className={`text-sm font-semibold ${mode === m ? 'text-white' : 'text-muted'}`}>{label}</Text>
           </Pressable>
         ))}
       </View>
 
-      {mode === 'month' ? (
+      {mode !== 'year' ? (
         <View className="flex-row items-center justify-between bg-card rounded-2xl border border-border-soft shadow-sm px-4 py-3 mb-3">
           <Pressable onPress={() => setYear(y => y - 1)} hitSlop={10} accessibilityRole="button" accessibilityLabel={String(year - 1)}>
             <ChevronLeft size={20} color={c.muted} />
           </Pressable>
-          <View className="items-center">
-            <Text className="text-xs text-faint">{t.yearTotal} {year}</Text>
-            <Text className="text-xl font-bold text-primary tabular-nums">{fmt(yearCur)}</Text>
-            <Text className="text-xs text-muted">{delta(yearCur, yearPrev)} {t.vsPrevYear} ({fmt(yearPrev)})</Text>
-          </View>
+          {multi ? (
+            <View className="items-center flex-1">
+              <Text className="text-xs text-faint">{t.yearTotal} {year}</Text>
+              <View className="flex-row flex-wrap justify-center gap-x-4 mt-0.5">
+                {series.map((s, i) => (
+                  <Text key={s.id ?? i} className="text-sm text-ink"><Text className="font-semibold">{s.name}</Text> {fmtExact(yearTotal(i, year))}</Text>
+                ))}
+              </View>
+            </View>
+          ) : (
+            <View className="items-center">
+              <Text className="text-xs text-faint">{t.yearTotal} {year}</Text>
+              <Text className="text-xl font-bold text-primary tabular-nums">{fmt(yearCur)}</Text>
+              <Text className="text-xs text-muted">{delta(yearCur, yearPrev)} {t.vsPrevYear} ({fmt(yearPrev)})</Text>
+            </View>
+          )}
           <Pressable onPress={() => setYear(y => Math.min(thisYear, y + 1))} disabled={year >= thisYear} hitSlop={10}
             accessibilityRole="button" accessibilityLabel={String(year + 1)} style={{ opacity: year >= thisYear ? 0.3 : 1 }}>
             <ChevronRight size={20} color={c.muted} />
@@ -80,26 +95,105 @@ export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) 
 
       {rows.length === 0 ? (
         <Text className="text-sm text-faint text-center py-12">{t.empty}</Text>
+      ) : multi ? (
+        // Side by side: a column per worker + the gap between the highest and lowest.
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View className="bg-card rounded-2xl border border-border-soft shadow-sm overflow-hidden" style={{ minWidth: '100%' }}>
+            <View className="flex-row border-b border-border-soft px-4 py-2.5">
+              <Text className="text-xs font-semibold text-faint" style={{ width: 130 }}>{mode === 'month' ? t.monthly : mode === 'period' ? t.byPeriod : t.yearly}</Text>
+              {series.map((s, i) => (
+                <Text key={s.id ?? i} className="text-xs font-semibold text-faint text-right" style={{ width: 110 }} numberOfLines={1}>{s.name}</Text>
+              ))}
+              <Text className="text-xs font-semibold text-faint text-right" style={{ width: 100 }}>{t.difference}</Text>
+            </View>
+            {rows.map((r, ri) => {
+              const amounts = series.map((_, i) => value(i, r.key).gross);
+              const off = amountsDiffer(amounts);
+              return (
+                <View key={r.key} className={`flex-row items-center px-4 py-3 ${ri < rows.length - 1 ? 'border-b border-border-soft' : ''}`}
+                  style={off ? { backgroundColor: 'rgba(245,158,11,0.12)' } : undefined}>
+                  <View style={{ width: 130 }}>
+                    <Text className="text-sm font-semibold text-ink capitalize" numberOfLines={1}>{r.label}</Text>
+                    {off ? <Text className="text-[11px] font-semibold text-amber-600">{t.mismatch}</Text> : null}
+                  </View>
+                  {amounts.map((a, i) => (
+                    <Text key={i} className="text-sm font-bold text-ink text-right tabular-nums" style={{ width: 110 }}>{fmtExact(a)}</Text>
+                  ))}
+                  <Text className={`text-sm font-semibold text-right tabular-nums ${off ? 'text-amber-600' : 'text-faint'}`} style={{ width: 100 }}>
+                    {off ? fmtExact(Math.max(...amounts) - Math.min(...amounts)) : '—'}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        </ScrollView>
       ) : (
         <View className="bg-card rounded-2xl border border-border-soft shadow-sm overflow-hidden">
-          {rows.map((r, i) => (
-            <View key={r.key} className={`px-4 py-3 ${i < rows.length - 1 ? 'border-b border-border-soft' : ''}`}>
-              <View className="flex-row items-center justify-between">
-                <Text className="text-sm font-semibold text-ink capitalize">{label(r)}</Text>
-                <Text className="text-sm font-bold text-ink tabular-nums">{fmt(r.cur.gross)}</Text>
+          {rows.map((r, i) => {
+            const cur = value(0, r.key);
+            const ly = lastYearKey(r.key);
+            return (
+              <View key={r.key} className={`px-4 py-3 ${i < rows.length - 1 ? 'border-b border-border-soft' : ''}`}>
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-sm font-semibold text-ink capitalize">{r.label}</Text>
+                  <Text className="text-sm font-bold text-ink tabular-nums">{fmt(cur.gross)}</Text>
+                </View>
+                <View className="h-1.5 rounded-full bg-surface mt-1.5 overflow-hidden">
+                  <View className="h-full rounded-full bg-primary" style={{ width: `${(cur.gross / max) * 100}%` }} />
+                </View>
+                <Text className="text-xs text-faint mt-1.5">
+                  {Math.round(cur.hours * 100) / 100} h
+                  {mode !== 'year' ? ` · ${delta(cur.gross, value(0, prevKey(r.key)).gross)} ${mode === 'period' ? t.vsPrevPeriod : t.vsPrevMonth}` : ''}
+                  {mode === 'year' ? ` · ${delta(cur.gross, value(0, prevKey(r.key)).gross)} ${t.vsPrevYear}` : ''}
+                  {ly ? ` · ${delta(cur.gross, value(0, ly).gross)} ${t.vsPrevYear} (${fmt(value(0, ly).gross)})` : ''}
+                </Text>
               </View>
-              <View className="h-1.5 rounded-full bg-surface mt-1.5 overflow-hidden">
-                <View className="h-full rounded-full bg-primary" style={{ width: `${(r.cur.gross / max) * 100}%` }} />
-              </View>
-              <Text className="text-xs text-faint mt-1.5">
-                {Math.round(r.cur.hours * 100) / 100} h
-                {mode === 'month' ? ` · ${delta(r.cur.gross, r.prev.gross)} ${t.vsPrevMonth}` : ''}
-                {` · ${delta(r.cur.gross, r.prevYear.gross)} ${t.vsPrevYear} (${fmt(r.prevYear.gross)})`}
-              </Text>
-            </View>
-          ))}
+            );
+          })}
         </View>
       )}
+
+      {/* Multi-pick sheet: backdrop first, card as a plain sibling (CLAUDE.md sheet rule). */}
+      <RNModal visible={pickOpen} transparent animationType="fade" onRequestClose={() => setPickOpen(false)}>
+        <View className="flex-1 justify-end">
+          <Pressable onPress={() => setPickOpen(false)} style={SHEET_BACKDROP} />
+          <View className="bg-card rounded-t-3xl pt-3 pb-8 h-[75%]" style={sheetSides}>
+            <View className="items-center mb-3"><View className="w-10 h-1 bg-border rounded-full" /></View>
+            <View className="flex-row items-center justify-between px-5 mb-1">
+              <Text className="text-lg font-bold text-ink">{t.workers.charAt(0).toUpperCase() + t.workers.slice(1)}</Text>
+              <Pressable onPress={() => setPickOpen(false)} hitSlop={10} accessibilityRole="button">
+                <Text className="text-sm font-semibold text-primary">{t.done}</Text>
+              </Pressable>
+            </View>
+            <Text className="text-xs text-faint px-5 mb-3">{t.maxWorkers.replace('{{n}}', String(MAX_COMPARE_WORKERS))}</Text>
+            <View className="mx-5 mb-2 flex-row items-center rounded-2xl border border-border bg-surface px-3.5">
+              <Search size={16} color={c.faint} />
+              <TextInput value={q} onChangeText={setQ} placeholder={t.searchWorker} placeholderTextColor={c.faint}
+                autoCorrect={false} className="flex-1 px-2.5 py-2.5 text-ink" style={{ fontSize: 15 }} />
+            </View>
+            <ScrollView contentContainerClassName="px-3 pb-6" keyboardShouldPersistTaps="handled">
+              <Pressable onPress={() => setSelected([])}
+                className={`flex-row items-center justify-between px-3 py-3 rounded-xl ${selected.length === 0 ? 'bg-primary/10' : 'active:bg-surface'}`}>
+                <Text className={`text-[15px] ${selected.length === 0 ? 'font-bold text-primary' : 'text-ink'}`}>{t.all}</Text>
+                {selected.length === 0 ? <Check size={18} color={c.primary} /> : null}
+              </Pressable>
+              {shown.length === 0 ? <Text className="text-sm text-faint px-3 py-3">{t.noMatch}</Text> : shown.map(w => {
+                const on = selected.includes(w.id);
+                const full4 = !on && selected.length >= MAX_COMPARE_WORKERS;
+                return (
+                  <Pressable key={w.id} onPress={() => toggle(w.id)} disabled={full4} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: full4 }}
+                    className="flex-row items-center gap-3 px-3 py-3 rounded-xl active:bg-surface" style={full4 ? { opacity: 0.4 } : undefined}>
+                    <View className={`w-5 h-5 rounded-md border items-center justify-center ${on ? 'bg-primary border-primary' : 'border-border'}`}>
+                      {on ? <Check size={13} color="#fff" /> : null}
+                    </View>
+                    <Text className={`text-[15px] flex-1 ${on ? 'font-semibold text-ink' : 'text-ink'}`}>{w.name}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </RNModal>
     </ScrollView>
   );
 }

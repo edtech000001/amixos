@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { useDataChanged } from '@/lib/dataChanged';
 import { useSplitDetailId } from '@/components/dashboard/SplitSection';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { swrRead, swrReadFingerprint, writeCacheAndStamp } from '@amixos/shared/lib/swrCache';
@@ -1335,6 +1336,9 @@ export default function EmpleadosPage() {
       </Modal>
     </>
   );
+
+  // Split view: refresh when the detail pane on the right saves something.
+  useDataChanged(['employees'], () => { if (business) void fetchEmployees(business.id).then(setEmployees); }, !!splitActiveId);
 
   return (
     <EmployeesScreen

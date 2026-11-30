@@ -35,7 +35,7 @@ export default function NominaHistorialScreen() {
           created_at: string | null;
           components: Record<string, number> | null;
           // Migration 277 — absent until it runs (hence select *).
-          check_deducted?: number | null; check_added?: number | null; check_adjust_note?: string | null;
+          check_deducted?: number | null; check_added?: number | null; check_adjust_note?: string | null; voided_at?: string | null;
           breakdown: import('@amixos/shared/lib/payroll').PayrollBreakdown | null;
           // Typed clients infer to-one joins as arrays — accept both shapes.
           employees: { first_name: string; last_name: string } | { first_name: string; last_name: string }[] | null;
@@ -65,6 +65,7 @@ export default function NominaHistorialScreen() {
             deducted: Number(r.check_deducted ?? 0),
             added: Number(r.check_added ?? 0),
             adjustNote: r.check_adjust_note ?? null,
+            voidedAt: r.voided_at ?? null,
           };
         }));
         setLoading(false);

@@ -1,6 +1,7 @@
 import { createBrowserClient } from '@supabase/ssr';
 import { impersonatingFetch } from '@amixos/shared/lib/impersonation';
 import { withRequestTimeout } from '@amixos/shared/lib/fetchTimeout';
+import { notifyingFetch } from './dataChanged';
 
 let browserClient: ReturnType<typeof createBrowserClient> | null = null;
 
@@ -13,7 +14,8 @@ export const createSupabaseClient = () => {
       // data requests so RLS runs as the impersonated member. No-op otherwise.
       // Wrapped in a timeout so a hung request rejects instead of leaving a
       // screen loading forever with no error and no retry (see fetchTimeout.ts).
-      { global: { fetch: withRequestTimeout(impersonatingFetch) } }
+      // notifyingFetch: tells the split-view list a write happened (lib/dataChanged.ts).
+      { global: { fetch: notifyingFetch(withRequestTimeout(impersonatingFetch)) } }
     );
   }
   return browserClient;
