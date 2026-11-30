@@ -25,6 +25,13 @@ function b64Lines(buf: Buffer): string {
   return buf.toString('base64').replace(/.{1,76}/g, m => m + CRLF).trimEnd();
 }
 
+/** The plain body as HTML: escaped, links clickable, line breaks kept. */
+export function bodyHtml(body: string): string {
+  const esc = body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const linked = esc.replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}">${u}</a>`);
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">${linked.replace(/\r?\n/g, '<br>')}</div>`;
+}
+
 export interface MimeInput {
   from: string;
   fromName?: string | null;
@@ -43,11 +50,23 @@ export function buildMime(m: MimeInput): string {
     `Subject: ${encodeHeader(m.subject)}`,
     'MIME-Version: 1.0',
   ];
+  // Plain text + an HTML twin: Gmail hard-wraps text/plain lines at ~76 chars
+  // (a sentence broke mid-line on the client's phone); HTML reflows instead.
+  const alt = `amixos_alt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
   const text = [
+    `Content-Type: multipart/alternative; boundary="${alt}"`,
+    '',
+    `--${alt}`,
     'Content-Type: text/plain; charset="UTF-8"',
     'Content-Transfer-Encoding: base64',
     '',
     b64Lines(Buffer.from(m.body, 'utf8')),
+    `--${alt}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    b64Lines(Buffer.from(bodyHtml(m.body), 'utf8')),
+    `--${alt}--`,
   ].join(CRLF);
   if (!m.attachment) return [...headers, text].join(CRLF);
 

@@ -7,7 +7,7 @@
 // performs the send. Mobile twin: mobile/components/EmailPreviewHost.tsx.
 
 import { useEffect, useState } from 'react';
-import { Paperclip, X, Send, Mail, Loader2 } from 'lucide-react';
+import { Paperclip, X, Send, Mail, Loader2, CheckCircle2 } from 'lucide-react';
 import {
   registerEmailPreviewHost, isEmailAddress,
   type EmailPreviewRequest, type EmailPreviewResult, type GmailSendError,
@@ -59,6 +59,12 @@ export default function EmailPreviewHost() {
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Confirmation after Gmail accepted the message (failures keep the sheet open with the error).
+  const [sentMsg, setSentMsg] = useState('');
+  const flashSent = (to: string[]) => {
+    setSentMsg(`${p.sent} · ${to[0]}${to.length > 1 ? ` +${to.length - 1}` : ''}`);
+    setTimeout(() => setSentMsg(''), 3500);
+  };
 
   useEffect(() => registerEmailPreviewHost(req => new Promise<EmailPreviewResult>(resolve => {
     setTo(req.to); setCc(req.cc); setSubject(req.subject); setBody(req.body);
@@ -66,7 +72,12 @@ export default function EmailPreviewHost() {
     setActive({ ...req, resolve });
   })), []);
 
-  if (!active) return null;
+  const toast = sentMsg ? (
+    <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-2 rounded-full bg-emerald-600 text-white text-sm font-semibold px-4 py-2.5 shadow-lg">
+      <CheckCircle2 size={16} /> {sentMsg}
+    </div>
+  ) : null;
+  if (!active) return toast;
   const close = (r: EmailPreviewResult) => { if (busy) return; active.resolve(r); setActive(null); };
   const errText = (e: GmailSendError) =>
     e === 'gmail_not_connected' ? p.errNotConnected : e === 'reconnect_required' ? p.errReconnect : e === 'pdf_failed' ? p.errPdf : p.errSend;
@@ -75,7 +86,7 @@ export default function EmailPreviewHost() {
     setBusy(true); setError('');
     const r = await active.send({ to, cc, subject, body });
     setBusy(false);
-    if ('error' in r) setError(errText(r.error)); else { active.resolve('sent'); setActive(null); }
+    if ('error' in r) setError(errText(r.error)); else { active.resolve('sent'); setActive(null); flashSent(to); }
   };
 
   return (

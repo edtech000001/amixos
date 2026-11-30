@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { View, Text, Pressable, TextInput, ScrollView, Modal as RNModal, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Paperclip, Send, Mail } from 'lucide-react-native';
+import { X, Paperclip, Send, Mail, CheckCircle2 } from 'lucide-react-native';
 import { SHEET_BACKDROP } from '@amixos/shared/ui/sheetBackdrop';
 import { useSheetSides } from '@amixos/shared/ui/useSheetSides';
 import {
@@ -66,6 +66,12 @@ export function EmailPreviewHost() {
   const insets = useSafeAreaInsets();
   const sheetSides = useSheetSides();
   const [active, setActive] = useState<Active | null>(null);
+  // Confirmation after Gmail accepted the message (failures keep the sheet open with the error).
+  const [sentMsg, setSentMsg] = useState('');
+  const flashSent = (to: string[]) => {
+    setSentMsg(`${p.sent} · ${to[0]}${to.length > 1 ? ` +${to.length - 1}` : ''}`);
+    setTimeout(() => setSentMsg(''), 3500);
+  };
   const [to, setTo] = useState<string[]>([]);
   const [cc, setCc] = useState<string[]>([]);
   const [subject, setSubject] = useState('');
@@ -88,10 +94,19 @@ export function EmailPreviewHost() {
     setBusy(true); setError('');
     const r = await active.send({ to, cc, subject, body });
     setBusy(false);
-    if ('error' in r) setError(errText(r.error)); else { active.resolve('sent'); setActive(null); }
+    if ('error' in r) setError(errText(r.error)); else { active.resolve('sent'); setActive(null); flashSent(to); }
   };
 
   return (
+    <>
+    {sentMsg ? (
+      <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 90, alignItems: 'center', zIndex: 100 }}>
+        <View className="flex-row items-center gap-2 rounded-full px-4 py-2.5" style={{ backgroundColor: '#059669' }}>
+          <CheckCircle2 size={16} color="#fff" />
+          <Text className="text-sm font-semibold text-white">{sentMsg}</Text>
+        </View>
+      </View>
+    ) : null}
     <RNModal visible={!!active} transparent animationType="fade" onRequestClose={() => close('cancel')}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1 justify-end">
         <Pressable onPress={() => close('cancel')} style={SHEET_BACKDROP} />
@@ -141,5 +156,6 @@ export function EmailPreviewHost() {
         </View>
       </KeyboardAvoidingView>
     </RNModal>
+    </>
   );
 }
