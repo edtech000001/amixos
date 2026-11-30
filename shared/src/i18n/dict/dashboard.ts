@@ -2379,6 +2379,11 @@ export type DashboardDict = {
       gmailHint: string;
       gmailSendingFrom: string;
       gmailConnectBtn: string;
+      /** Business sending account (migration 287). */
+      gmailBusinessToggle: string;
+      gmailBusinessToggleHint: string;
+      gmailBusinessActive: string;
+      gmailBusinessReconnect: string;
       contactsSyncLabel: string;
       contactsSyncHint: string;
       contactsConnectBtn: string;
@@ -5984,6 +5989,10 @@ export const dashboard: Record<Locale, DashboardDict> = {
         gmailHint: 'Envía facturas, cotizaciones y recordatorios desde tu propio Gmail, con el PDF adjunto. Aparecen en tus Enviados y las respuestas te llegan a ti.',
         gmailSendingFrom: 'Se envían desde {{email}}',
         gmailConnectBtn: 'Conectar Gmail',
+        gmailBusinessToggle: 'Usar este Gmail para todo el negocio',
+        gmailBusinessToggleHint: 'Todos los que pueden enviar facturas enviarán desde esta cuenta y las respuestas llegarán aquí.',
+        gmailBusinessActive: 'Este negocio envía sus correos desde {{email}} (cuenta del negocio, configurada por el dueño).',
+        gmailBusinessReconnect: 'La cuenta de Gmail del negocio necesita reconectarse. Pídele al dueño que la reconecte; mientras tanto se usa tu app de correo.',
         contactsSyncLabel: 'Google Contactos',
         contactsSyncHint: 'Cuando agregas un cliente, también se guarda en tus contactos de Google para que aparezca su nombre cuando te llamen.',
         contactsConnectBtn: 'Conectar Google Contactos',
@@ -9588,6 +9597,10 @@ export const dashboard: Record<Locale, DashboardDict> = {
         gmailHint: 'Send invoices, estimates and reminders from your own Gmail with the PDF attached. They show in your Sent folder and replies come to you.',
         gmailSendingFrom: 'Sending from {{email}}',
         gmailConnectBtn: 'Connect Gmail',
+        gmailBusinessToggle: 'Use this Gmail for the whole business',
+        gmailBusinessToggleHint: 'Everyone who can send invoices sends from this account, and replies come here.',
+        gmailBusinessActive: 'This business sends email from {{email}} (business account, set by the owner).',
+        gmailBusinessReconnect: 'The business Gmail needs to be reconnected. Ask the owner to reconnect it; until then your mail app is used.',
         contactsSyncLabel: 'Google Contacts',
         contactsSyncHint: 'When you add a client, they\'re also saved to your Google Contacts so their name shows up when they call you.',
         contactsConnectBtn: 'Connect Google Contacts',

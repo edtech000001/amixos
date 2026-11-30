@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, AuthRequest } from '../middleware/auth';
+import { authenticate, AuthRequest, getBusinessRole } from '../middleware/auth';
 import { supabase } from '../config/supabase';
 import { googleSyncLimiter } from '../middleware/rateLimit';
 import {
@@ -86,6 +86,25 @@ async function requireMembership(userId: string, businessId: string): Promise<bo
   return !!data;
 }
 
+
+/** The business's sending account (287): user whose Gmail everyone sends
+ *  from, or null (each member uses their own). Null before 287 runs. */
+async function businessSenderId(businessId: string): Promise<string | null> {
+  const { data, error } = await supabase.from('businesses').select('gmail_sender_user_id').eq('id', businessId).maybeSingle();
+  if (error) return null;
+  return (data as { gmail_sender_user_id?: string | null } | null)?.gmail_sender_user_id ?? null;
+}
+
+/** May send business email (invoices / estimates / reminders) — mirrors
+ *  can.editInvoice / jobs edit: owner + admin always; others per their role. */
+async function canSendBusinessEmail(userId: string, businessId: string): Promise<boolean> {
+  const role = await getBusinessRole(userId, businessId);
+  if (!role) return false;
+  if (role === 'owner' || role === 'admin') return true;
+  const { data } = await supabase.from('business_roles').select('permissions').eq('business_id', businessId).eq('key', role).maybeSingle();
+  const r = (data as { permissions?: { resources?: Record<string, { edit?: unknown }> } } | null)?.permissions?.resources;
+  return !!(r?.invoices?.edit || r?.jobs?.edit);
+}
 
 /** Upsert the credential row; retries without the 286 columns if that
  *  migration hasn't run yet (connecting must never break over them). */
@@ -363,8 +382,17 @@ googleSyncRouter.get('/status', async (req: AuthRequest, res) => {
     .eq('business_id', businessId)
     .maybeSingle();
 
+  // Business sending account (287) — everyone sees it; its owner sees isMe.
+  const senderId = await businessSenderId(businessId);
+  let businessSender: { email: string | null; ok: boolean; isMe: boolean } | null = null;
+  if (senderId) {
+    const sc = senderId === userId ? (data as OAuthCreds | null) : await loadCreds(senderId, businessId);
+    businessSender = { email: sc?.google_email ?? null, ok: !!sc && gmailOn(sc), isMe: senderId === userId };
+  }
+  const isOwner = (await getBusinessRole(userId, businessId)) === 'owner';
+
   if (!data) {
-    return res.json({ success: true, data: { connected: false } });
+    return res.json({ success: true, data: { connected: false, businessSender, isOwner } });
   }
 
   return res.json({
@@ -383,6 +411,8 @@ googleSyncRouter.get('/status', async (req: AuthRequest, res) => {
       // Gmail-only connections lack the Contacts scope — the "Sync contacts"
       // switch then runs the Contacts connect instead of just flipping the flag.
       contactsScope: ((data as OAuthCreds).scopes ?? []).includes('https://www.googleapis.com/auth/contacts'),
+      businessSender,
+      isOwner,
     },
   });
 });
@@ -765,6 +795,10 @@ googleSyncRouter.post('/disconnect', async (req: AuthRequest, res) => {
     .delete()
     .eq('user_id', userId)
     .eq('business_id', business_id);
+  // Their Gmail was the business sending account (287) → back to per-member.
+  await supabase.from('businesses').update({ gmail_sender_user_id: null })
+    .eq('id', business_id).eq('gmail_sender_user_id', userId)
+    .then(() => undefined, () => undefined);
   return res.json({ success: true, data: { deletedCount } });
 });
 
@@ -1052,7 +1086,14 @@ googleSyncRouter.post('/send-email', async (req: AuthRequest, res) => {
   if (!(await requireMembership(userId, business_id))) {
     return res.status(403).json({ success: false, message: 'forbidden' });
   }
-  const creds = await loadCreds(userId, business_id);
+  // Business sending account (287) wins: send from it after checking this
+  // member may send business email; else the member's own Gmail.
+  const senderId = await businessSenderId(business_id);
+  if (senderId && senderId !== userId && !(await canSendBusinessEmail(userId, business_id))) {
+    return res.status(403).json({ success: false, message: 'forbidden' });
+  }
+  const credsUserId = senderId ?? userId;
+  const creds = await loadCreds(credsUserId, business_id);
   if (!creds || !gmailOn(creds)) return res.status(409).json({ success: false, message: 'gmail_not_connected' });
 
   const tok = await obtainAccessToken(creds);
@@ -1062,7 +1103,7 @@ googleSyncRouter.post('/send-email', async (req: AuthRequest, res) => {
   let from = creds.google_email ?? null;
   if (!from) {
     from = await fetchGoogleEmail(tok.token);
-    if (from) await saveGoogleEmail(userId, business_id, tok.token);
+    if (from) await saveGoogleEmail(credsUserId, business_id, tok.token);
   }
   if (!from) return res.status(503).json({ success: false, message: 'send_failed' });
 
@@ -1132,5 +1173,32 @@ googleSyncRouter.patch('/contacts-sync', async (req: AuthRequest, res) => {
       }
     }
   }
+  return res.json({ success: true });
+});
+
+/**
+ * PATCH /api/v1/google-sync/business-sender
+ * Body: { business_id, enabled } — owner only. On: the owner's connected Gmail
+ * becomes the account everyone in the business sends from (287). Off: each
+ * member sends from their own.
+ */
+googleSyncRouter.patch('/business-sender', async (req: AuthRequest, res) => {
+  const userId = req.user?.id;
+  if (!userId) return res.status(401).json({ success: false, message: 'Unauthenticated' });
+  const { business_id, enabled } = req.body ?? {};
+  if (!business_id || typeof business_id !== 'string' || typeof enabled !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'business_id and enabled required' });
+  }
+  if ((await getBusinessRole(userId, business_id)) !== 'owner') {
+    return res.status(403).json({ success: false, message: 'owner_only' });
+  }
+  if (enabled) {
+    const creds = await loadCreds(userId, business_id);
+    if (!creds || !gmailOn(creds)) return res.status(409).json({ success: false, message: 'gmail_not_connected' });
+  }
+  const { error } = await supabase.from('businesses')
+    .update({ gmail_sender_user_id: enabled ? userId : null })
+    .eq('id', business_id);
+  if (error) return res.status(500).json({ success: false, message: error.message });
   return res.json({ success: true });
 });

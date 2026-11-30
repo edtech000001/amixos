@@ -24,11 +24,14 @@ export async function fetchGmailSender(env: ApiEnv, businessId: string, fresh = 
       headers: { Authorization: `Bearer ${await env.getJwt()}` },
     });
     const d = res.ok ? (await res.json())?.data : null;
+    // Business sending account (migration 287) wins: everyone who may send
+    // uses the owner-set business Gmail instead of their own.
+    const bs = d?.businessSender as { email: string | null; ok: boolean } | null | undefined;
     const v: GmailSender | null = d ? {
       connected: !!d.connected,
-      gmailSend: !!d.connected && d.enabled !== false && !!d.gmailSend,
+      gmailSend: bs ? !!bs.ok : !!d.connected && d.enabled !== false && !!d.gmailSend,
       reconnect: !!d.connected && d.enabled === false,
-      googleEmail: d.googleEmail ?? null,
+      googleEmail: bs ? bs.email : d.googleEmail ?? null,
     } : null;
     cache.set(businessId, { at: Date.now(), v });
     return v;

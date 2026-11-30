@@ -4079,6 +4079,9 @@ interface GoogleStatus {
   googleEmail?: string | null;
   contactsSync?: boolean;
   contactsScope?: boolean;
+  /** Business sending account (287): set by the owner, used by everyone. */
+  businessSender?: { email: string | null; ok: boolean; isMe: boolean } | null;
+  isOwner?: boolean;
 }
 
 function GoogleSyncSection() {
@@ -4342,6 +4345,23 @@ function GoogleSyncSection() {
     }
   };
 
+  // Owner: make (or stop making) their Gmail the business sending account (287).
+  const onBusinessSenderChange = async (on: boolean) => {
+    if (!businessId) return;
+    setBusy(true);
+    try {
+      await fetch(`${apiBaseUrl}/api/v1/google-sync/business-sender`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getJwt()}` },
+        body: JSON.stringify({ business_id: businessId, enabled: on }),
+      });
+    } finally {
+      invalidateGmailSender(businessId);
+      await fetchStatus();
+      setBusy(false);
+    }
+  };
+
   // features 'gmail' = the "Send emails from Gmail" row.
   const onConnect = async (features?: 'gmail' | 'both') => {
     console.log('[connect] start. apiBaseUrl:', apiBaseUrl || '(EMPTY!)');
@@ -4479,6 +4499,8 @@ function GoogleSyncSection() {
   const needsReconnect = status.connected && status.enabled === false;
   const contactsOn = status.connected && status.enabled !== false && status.contactsSync !== false;
   const gmailOn = status.connected && status.enabled !== false && !!status.gmailSend;
+  // Someone else's Gmail is the business sending account → no own connect.
+  const usingBizSender = !!status.businessSender && !status.businessSender.isMe;
 
   const statusLabel = !status.connected
     ? t.disconnected
@@ -4513,7 +4535,7 @@ function GoogleSyncSection() {
       ) : null}
 
       {/* Nothing connected yet: one Google screen for both. */}
-      {!status.connected && !loading ? (
+      {!status.connected && !loading && !usingBizSender ? (
         <Button onPress={() => void onConnect('both')} loading={busy} fullWidth>
           <Text className="text-white font-semibold">{t.connectBothBtn}</Text>
         </Button>
@@ -4565,11 +4587,11 @@ function GoogleSyncSection() {
             onPress={() => void (status.connected && !needsReconnect ? onContactsSyncChange(true) : onConnect())}
             loading={busy}
             fullWidth
-            variant={status.connected ? 'primary' : 'secondary'}
+            variant={status.connected || usingBizSender ? 'primary' : 'secondary'}
           >
             {/* Nothing connected: "Connect Contacts + Gmail" above leads; this is the quieter "only" option. */}
-            <Text className={`font-semibold ${status.connected ? 'text-white' : 'text-ink'}`}>
-              {needsReconnect ? t.reconnectBtn : status.connected ? t.contactsConnectBtn : t.onlyContactsBtn}
+            <Text className={`font-semibold ${status.connected || usingBizSender ? 'text-white' : 'text-ink'}`}>
+              {needsReconnect ? t.reconnectBtn : status.connected || usingBizSender ? t.contactsConnectBtn : t.onlyContactsBtn}
             </Text>
           </Button>
         )}
@@ -4579,17 +4601,41 @@ function GoogleSyncSection() {
       <View className="bg-card border border-border rounded-2xl px-4 py-3 gap-2">
         <View className="flex-row items-center justify-between gap-2">
           <Text className="text-sm font-semibold text-ink">{t.gmailTitle}</Text>
-          <View className="flex-row items-center gap-1.5">
-            {gmailOn ? <CheckCircle2 size={14} color="#10B981" /> : status.gmailSend && needsReconnect ? <AlertCircle size={14} color="#F59E0B" /> : null}
-            <Text className="text-xs font-semibold" style={{ color: gmailOn ? '#10B981' : status.gmailSend && needsReconnect ? '#F59E0B' : c.muted }}>
-              {loading ? '…' : gmailOn ? t.connected : status.gmailSend && needsReconnect ? t.reconnectNeeded : t.disconnected}
+          {usingBizSender ? (
+            <Text className="text-xs font-semibold" style={{ color: status.businessSender!.ok ? '#10B981' : '#F59E0B' }}>
+              {status.businessSender!.ok ? t.connected : t.reconnectNeeded}
             </Text>
-          </View>
+          ) : (
+            <View className="flex-row items-center gap-1.5">
+              {gmailOn ? <CheckCircle2 size={14} color="#10B981" /> : status.gmailSend && needsReconnect ? <AlertCircle size={14} color="#F59E0B" /> : null}
+              <Text className="text-xs font-semibold" style={{ color: gmailOn ? '#10B981' : status.gmailSend && needsReconnect ? '#F59E0B' : c.muted }}>
+                {loading ? '…' : gmailOn ? t.connected : status.gmailSend && needsReconnect ? t.reconnectNeeded : t.disconnected}
+              </Text>
+            </View>
+          )}
         </View>
-        <Text className="text-xs" style={{ color: gmailOn ? '#059669' : c.muted }}>
-          {gmailOn && status.googleEmail ? t.gmailSendingFrom.replace('{{email}}', status.googleEmail) : t.gmailHint}
-        </Text>
-        {!gmailOn ? (
+        {usingBizSender ? (
+          <Text className="text-xs" style={{ color: status.businessSender!.ok ? '#059669' : '#D97706' }}>
+            {status.businessSender!.ok
+              ? t.gmailBusinessActive.replace('{{email}}', status.businessSender!.email ?? '')
+              : t.gmailBusinessReconnect}
+          </Text>
+        ) : (
+          <Text className="text-xs" style={{ color: gmailOn ? '#059669' : c.muted }}>
+            {gmailOn && status.googleEmail ? t.gmailSendingFrom.replace('{{email}}', status.googleEmail) : t.gmailHint}
+          </Text>
+        )}
+        {/* Owner: one Gmail for everyone who sends invoices (287). */}
+        {status.isOwner && gmailOn ? (
+          <View className="flex-row items-center justify-between gap-3 border-t border-border-soft pt-3">
+            <View className="flex-1">
+              <Text className="text-sm font-medium text-ink">{t.gmailBusinessToggle}</Text>
+              <Text className="text-xs text-muted">{t.gmailBusinessToggleHint}</Text>
+            </View>
+            <Toggle value={!!status.businessSender?.isMe} onValueChange={v => void onBusinessSenderChange(v)} />
+          </View>
+        ) : null}
+        {!gmailOn && !usingBizSender ? (
           <Button onPress={() => void onConnect('gmail')} loading={busy} fullWidth variant={status.connected ? 'primary' : 'secondary'}>
             <Text className={`font-semibold ${status.connected ? 'text-white' : 'text-ink'}`}>
               {status.gmailSend ? t.reconnectBtn : status.connected ? t.gmailConnectBtn : t.onlyGmailBtn}

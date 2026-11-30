@@ -4700,6 +4700,9 @@ interface GoogleStatusData {
   googleEmail?: string | null;
   contactsSync?: boolean;
   contactsScope?: boolean;
+  /** Business sending account (287): set by the owner, used by everyone. */
+  businessSender?: { email: string | null; ok: boolean; isMe: boolean } | null;
+  isOwner?: boolean;
 }
 
 function GoogleSyncCard() {
@@ -5001,6 +5004,23 @@ function GoogleSyncCard() {
     }
   };
 
+  // Owner: make (or stop making) their Gmail the business sending account (287).
+  const onBusinessSenderChange = async (on: boolean) => {
+    if (!businessId) return;
+    setBusy(true);
+    try {
+      await fetch(`${getApiBaseUrl()}/api/v1/google-sync/business-sender`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getJwt()}` },
+        body: JSON.stringify({ business_id: businessId, enabled: on }),
+      });
+    } finally {
+      invalidateGmailSender(businessId);
+      await fetchStatus();
+      setBusy(false);
+    }
+  };
+
   const openDisconnectDialog = async () => {
     if (!businessId) return;
     // Fetch the count of synced contacts so the dialog can show the real
@@ -5070,6 +5090,8 @@ function GoogleSyncCard() {
   const needsReconnect = status.connected && status.enabled === false;
   const contactsOn = status.connected && status.enabled !== false && status.contactsSync !== false;
   const gmailOn = status.connected && status.enabled !== false && !!status.gmailSend;
+  // Someone else's Gmail is the business sending account → no own connect.
+  const usingBizSender = !!status.businessSender && !status.businessSender.isMe;
 
   const statusLabel = !status.connected
     ? t.disconnected
@@ -5099,7 +5121,7 @@ function GoogleSyncCard() {
       ) : null}
 
       {/* Nothing connected yet: one Google screen for both. */}
-      {!status.connected && !loading ? (
+      {!status.connected && !loading && !usingBizSender ? (
         <div className="mb-4">
           <Button onClick={() => void onConnect('both')} loading={busy}>{t.connectBothBtn}</Button>
         </div>
@@ -5151,8 +5173,8 @@ function GoogleSyncCard() {
           <div>
             {/* Nothing connected: "Connect Contacts + Gmail" above leads; this is the quieter "only" option. */}
             <Button onClick={() => void (status.connected && !needsReconnect ? onContactsSyncChange(true) : onConnect())} loading={busy}
-              variant={status.connected ? 'primary' : 'secondary'}>
-              {needsReconnect ? t.reconnectBtn : status.connected ? t.contactsConnectBtn : t.onlyContactsBtn}
+              variant={status.connected || usingBizSender ? 'primary' : 'secondary'}>
+              {needsReconnect ? t.reconnectBtn : status.connected || usingBizSender ? t.contactsConnectBtn : t.onlyContactsBtn}
             </Button>
           </div>
         )}
@@ -5163,15 +5185,39 @@ function GoogleSyncCard() {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-ink">{t.gmailTitle}</p>
-            <p className={`text-xs mt-0.5 ${gmailOn ? 'text-emerald-600 font-medium' : 'text-muted'}`}>
-              {gmailOn && status.googleEmail ? t.gmailSendingFrom.replace('{{email}}', status.googleEmail) : t.gmailHint}
-            </p>
+            {usingBizSender ? (
+              <p className={`text-xs mt-0.5 ${status.businessSender!.ok ? 'text-emerald-600 font-medium' : 'text-amber-600'}`}>
+                {status.businessSender!.ok
+                  ? t.gmailBusinessActive.replace('{{email}}', status.businessSender!.email ?? '')
+                  : t.gmailBusinessReconnect}
+              </p>
+            ) : (
+              <p className={`text-xs mt-0.5 ${gmailOn ? 'text-emerald-600 font-medium' : 'text-muted'}`}>
+                {gmailOn && status.googleEmail ? t.gmailSendingFrom.replace('{{email}}', status.googleEmail) : t.gmailHint}
+              </p>
+            )}
           </div>
-          <span className={`shrink-0 text-xs font-semibold ${gmailOn ? 'text-emerald-600' : status.gmailSend && needsReconnect ? 'text-amber-600' : 'text-muted'}`}>
-            {loading ? '…' : gmailOn ? t.connected : status.gmailSend && needsReconnect ? t.reconnectNeeded : t.disconnected}
-          </span>
+          {usingBizSender ? (
+            <span className={`shrink-0 text-xs font-semibold ${status.businessSender!.ok ? 'text-emerald-600' : 'text-amber-600'}`}>
+              {status.businessSender!.ok ? t.connected : t.reconnectNeeded}
+            </span>
+          ) : (
+            <span className={`shrink-0 text-xs font-semibold ${gmailOn ? 'text-emerald-600' : status.gmailSend && needsReconnect ? 'text-amber-600' : 'text-muted'}`}>
+              {loading ? '…' : gmailOn ? t.connected : status.gmailSend && needsReconnect ? t.reconnectNeeded : t.disconnected}
+            </span>
+          )}
         </div>
-        {!gmailOn ? (
+        {/* Owner: one Gmail for everyone who sends invoices (287). */}
+        {status.isOwner && gmailOn ? (
+          <div className="flex items-center justify-between gap-3 border-t border-border-soft pt-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-ink">{t.gmailBusinessToggle}</p>
+              <p className="text-xs text-muted">{t.gmailBusinessToggleHint}</p>
+            </div>
+            <Toggle checked={!!status.businessSender?.isMe} onChange={v => void onBusinessSenderChange(v)} />
+          </div>
+        ) : null}
+        {!gmailOn && !usingBizSender ? (
           <div>
             <Button onClick={() => void onConnect('gmail')} loading={busy} variant={status.connected ? 'primary' : 'secondary'}>
               {status.gmailSend ? t.reconnectBtn : status.connected ? t.gmailConnectBtn : t.onlyGmailBtn}

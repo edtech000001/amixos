@@ -109,7 +109,7 @@ export default function GoogleCallbackPage() {
     // Done — bounce to Conexiones with the success param so the existing
     // listener there picks it up and offers backfill.
     // 'gmail' = Gmail-only connect: Ajustes skips the contacts backfill prompt.
-    window.location.href = `/dashboard/ajustes?google_synced=${features === 'gmail' ? 'gmail' : '1'}`;
+    window.location.href = `/dashboard/ajustes?tab=conexiones&google_synced=${features === 'gmail' ? 'gmail' : '1'}`;
   };
 
   if (error) {
