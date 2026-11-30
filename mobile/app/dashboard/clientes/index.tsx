@@ -529,7 +529,7 @@ export default function ClientesTab() {
             // key: a fresh detail per client (its state is per-client).
             ? editing
               ? <ClientForm key={`edit-${openId}`} embeddedEditId={openId} onDone={() => { setEditing(false); reRun(); }} />
-              : <ClientDetail key={openId} embeddedId={openId} onEdit={() => setEditing(true)} onClose={() => { setOpenId(null); reRun(); }} />
+              : <ClientDetail key={openId} embeddedId={openId} onEdit={() => setEditing(true)} onChanged={reRun} onClose={() => { setOpenId(null); reRun(); }} />
             : <SplitEmpty icon={Users} text={t.splitEmpty} />}
         />
       ) : listScreen}

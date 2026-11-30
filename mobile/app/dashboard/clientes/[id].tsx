@@ -180,7 +180,7 @@ export default function ClienteDetailRoute() {
  * view (wide screens) the clients list renders it beside itself with
  * `embeddedId`, and the back arrow / delete hand control back via `onClose`.
  */
-export function ClientDetail({ embeddedId, onClose, onEdit }: { embeddedId?: string; onClose?: () => void; onEdit?: () => void } = {}) {
+export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embeddedId?: string; onClose?: () => void; onEdit?: () => void; onChanged?: () => void } = {}) {
   const sheetSides = useSheetSides();
   const router = useRouter();
   // Section links stay in whichever stack this screen is in (its tab, or
@@ -260,6 +260,18 @@ export function ClientDetail({ embeddedId, onClose, onEdit }: { embeddedId?: str
   const [templates, setTemplates] = useState<FieldTemplate[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [contacts, setContacts] = useState<ClientContact[]>([]);
+  // Split view: tell the list beside us when what its row shows (or searches —
+  // contact names) changed, so it refreshes. Skips the first load. Same as JobDetail.
+  const listSig = client
+    ? [client.first_name, client.last_name, client.company, client.phone_cell, client.email_office,
+      contacts.map(ct => `${ct.id}:${ct.name}`).join(',')].join('|')
+    : null;
+  const lastSig = useRef<string | null>(null);
+  useEffect(() => {
+    if (!listSig) return;
+    if (lastSig.current && lastSig.current !== listSig) onChanged?.();
+    lastSig.current = listSig;
+  }, [listSig, onChanged]);
   const [loading, setLoading] = useState(true);
   // True when the live fetch failed and we're showing the saved offline copy —
   // surfaced as a chip (with its save time) so the user knows how stale it is.
