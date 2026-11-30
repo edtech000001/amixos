@@ -145,15 +145,17 @@ interface EmployeePin {
  * endpoint below to populate them.
  */
 /** Geocoding breakdown counts for /pins (head-only count queries). */
-async function geocodeCounts(businessId: string) {
+// Counted AS THE CALLER (RLS): a member without Clients access (field
+// worker) must not learn how many clients exist or see the geocode prompt.
+async function geocodeCounts(db: ReturnType<typeof rlsClient>, businessId: string) {
   const [{ count: needsGeocoding }, { count: noAddress }, { count: unresolved }] = await Promise.all([
-    supabase
+    db
       .from('clients')
       .select('id', { count: 'exact', head: true })
       .eq('business_id', businessId)
       .eq('geocoding_ignored', false)
       .is('lat', null),
-    supabase
+    db
       .from('clients')
       .select('id', { count: 'exact', head: true })
       .eq('business_id', businessId)
@@ -163,7 +165,7 @@ async function geocodeCounts(businessId: string) {
       .is('city', null)
       .is('state', null)
       .is('zip_code', null),
-    supabase
+    db
       .from('clients')
       .select('id', { count: 'exact', head: true })
       .eq('business_id', businessId)
@@ -264,7 +266,7 @@ mapRouter.get('/pins', async (req: AuthRequest, res) => {
       return lastContact;
     })(),
     // Geocoding breakdown counts — also in the same wave (see below).
-    geocodeCounts(businessId),
+    geocodeCounts(db, businessId),
   ]);
 
   const clients: ClientPin[] = clientRows.map(c => ({

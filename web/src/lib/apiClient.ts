@@ -1,3 +1,4 @@
+import { getImpersonationToken } from '@amixos/shared/lib/impersonation';
 import { createSupabaseClient } from './supabase';
 
 /**
@@ -15,6 +16,11 @@ export function getApiBaseUrl(): string {
  * the user isn't logged in — callers should null-check.
  */
 export async function getJwt(): Promise<string> {
+  // "View as": the API must see the impersonated member, exactly like the
+  // Supabase client does (impersonatingFetch). With the admin's own token the
+  // map etc. returned the admin's data inside a field worker's view.
+  const imp = getImpersonationToken();
+  if (imp) return imp;
   const supabase = createSupabaseClient();
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? '';
