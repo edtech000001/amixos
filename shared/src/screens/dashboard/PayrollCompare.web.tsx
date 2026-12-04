@@ -11,8 +11,11 @@ import { pctChange, amountsDiffer } from '../../lib/payrollCompare';
 import type { PayrollHistoryEntry } from './PayrollHistoryScreen';
 import { usePayrollCompare, MAX_COMPARE_WORKERS, type CompareMode } from './usePayrollCompare';
 
-const fmt = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
-const fmtExact = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
+// Built once: constructing an Intl.NumberFormat per call froze big histories.
+const USD0 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const fmt = (n: number) => USD0.format(n);
+const fmtExact = (n: number) => USD.format(n);
 const delta = (cur: number, prev: number) => {
   const p = pctChange(cur, prev);
   return p === null ? '—' : `${p >= 0 ? '▲' : '▼'} ${Math.abs(p).toFixed(0)}%`;

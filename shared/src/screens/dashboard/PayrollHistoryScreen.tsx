@@ -59,19 +59,37 @@ export interface PayrollHistoryScreenProps {
   onJobPress?: (jobId: string) => void;
 }
 
+// Built once: constructing an Intl.NumberFormat per row froze big histories.
+const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 function fmt(n: number) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
+  return USD.format(n);
 }
 
 export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries, payPeriod, onLoadBreakdown, onJobPress }: PayrollHistoryScreenProps) {
   const sheetSides = useSheetSides();
   const [compare, setCompare] = useState(false);
+  // Stable array (an inline filter recomputed every Compare aggregate per render).
+  const liveEntries = useMemo(() => entries.filter(e => !e.voidedAt), [entries]);
+  // Compare mounts on first open and then stays mounted (hidden) — like the list
+  // — so switching back and forth doesn't rebuild either from scratch.
+  const [compareMounted, setCompareMounted] = useState(false);
+  useEffect(() => { if (compare) setCompareMounted(true); }, [compare]);
   const { t: full } = useLang();
   const c = useThemeColors();
   const t = full.dashboard.reports.payroll;
   const dateLocale = full.dashboard.dateLocale;
-  const fmtDay = (d: string) =>
-    new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString(dateLocale, { month: 'short', day: 'numeric', year: 'numeric' });
+  // One formatter + a per-date cache — the list formats the same few dates
+  // hundreds of times per render.
+  const fmtDay = useMemo(() => {
+    const f = new Intl.DateTimeFormat(dateLocale, { month: 'short', day: 'numeric', year: 'numeric' });
+    const cache = new Map<string, string>();
+    return (d: string) => {
+      const k = d.slice(0, 10);
+      let v = cache.get(k);
+      if (v === undefined) { v = f.format(new Date(`${k}T00:00:00`)); cache.set(k, v); }
+      return v;
+    };
+  }, [dateLocale]);
   const methodLabel: Record<string, string> = {
     cash: t.methodCash,
     check: t.methodCheck,
@@ -465,15 +483,22 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
         )}
       </View>
 
-      {compare ? <PayrollCompare entries={entries.filter(e => !e.voidedAt)} /> : null}
+      {/* Both views stay mounted once opened and are just hidden — switching
+         Compare ↔ Payments used to rebuild the whole list each time. */}
+      {compareMounted ? (
+        <View style={{ flex: 1, display: compare ? 'flex' : 'none' }}>
+          <PayrollCompare entries={liveEntries} />
+        </View>
+      ) : null}
 
-      {!compare && split ? (
+      <View style={{ flex: 1, display: compare ? 'none' : 'flex' }}>
+      {split ? (
         <View className="px-5 pt-3 pb-3 gap-3 border-b border-border-soft">
           {controlsRow}
           {summaryCards}
         </View>
       ) : null}
-      {compare ? null : split ? (
+      {split ? (
         <View style={{ flex: 1, flexDirection: 'row' }}>
           <View style={{ width: listPaneW, borderRightWidth: 1, borderRightColor: c.border }}>{listArea}</View>
           <ScrollView style={{ flex: 1 }} contentContainerClassName="px-5 py-5 pb-32">
@@ -481,6 +506,7 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
           </ScrollView>
         </View>
       ) : listArea}
+      </View>
 
       {/* In-place record detail — mirrors the live Payroll breakdown. */}
       <RNModal visible={!!detail && !split && !compare} transparent animationType="fade" onRequestClose={() => setDetail(null)}>
