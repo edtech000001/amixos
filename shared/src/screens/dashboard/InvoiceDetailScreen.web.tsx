@@ -789,12 +789,12 @@ export function InvoiceDetailScreen({
                 <div key={idx} className={`flex items-center justify-between gap-3 py-2.5 border-b border-border ${li.excluded ? 'opacity-40' : ''}`}>
                   <div className="flex-1 pr-3 min-w-0">
                     {jid && onJobPress && !isAddon ? (
-                      <button onClick={() => onJobPress(jid)} className="block text-sm font-medium text-primary hover:underline truncate text-left max-w-full">
+                      <button onClick={() => onJobPress(jid)} className="block text-sm font-medium text-primary hover:underline text-left max-w-full [overflow-wrap:anywhere]">
                         {title}
                         {jobStates?.[jid] ? <span className="ml-2 text-xs font-normal text-faint">{jobStates[jid]}</span> : null}
                       </button>
                     ) : (
-                      <p className={isAddon ? 'text-sm text-muted truncate' : 'text-sm text-ink truncate'}>{isAddon ? `+ ${title}` : title}</p>
+                      <p className={isAddon ? 'text-sm text-muted [overflow-wrap:anywhere]' : 'text-sm text-ink [overflow-wrap:anywhere]'}>{isAddon ? `+ ${title}` : title}</p>
                     )}
                     <p className="text-xs text-faint mt-0.5">
                       {formatNumberGrouped(q)} × {fmt(r)}
@@ -811,47 +811,51 @@ export function InvoiceDetailScreen({
                         {tBt.fromTag.replace('{{company}}', li.passthrough.business_name).replace('{{invoice}}', li.passthrough.invoice_number)}
                       </p>
                     ) : null}
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    {/* Link is safe on ANY status (no total change) — so imported
-                        paid/sent invoices can be tied to a job without unlocking. */}
-                    {onLinkLine && canEdit && !jid && !isAddon ? (
-                      <button onClick={() => onLinkLine(idx)} disabled={jobBusy} className="text-xs font-semibold text-muted hover:text-primary disabled:opacity-40">
-                        {tInv.jobsSection.linkBtn}
-                      </button>
-                    ) : null}
-                    {showActions ? (
-                      <>
-                        {onEditManualItem ? (
-                          <button onClick={() => onEditManualItem(idx)} disabled={jobBusy} className="text-xs font-semibold text-muted hover:text-primary disabled:opacity-40">
-                            {ui.common.buttons.edit}
-                          </button>
-                        ) : null}
-                        {onMoveJob ? (
-                          <button onClick={() => onMoveJob(jid!)} disabled={jobBusy} className="text-xs font-semibold text-muted hover:text-primary disabled:opacity-40">
-                            {tInv.jobsSection.moveBtn}
-                          </button>
-                        ) : null}
-                        <button onClick={() => onRemoveJob!(jid!)} disabled={jobBusy} className="text-xs font-semibold text-red-500 hover:text-red-600 disabled:opacity-40">
-                          {tInv.jobsSection.removeBtn}
+                    {/* Actions on their own line so the item name gets the full
+                        width (no clipping in split view). */}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 empty:hidden">
+                      {/* Link is safe on ANY status (no total change) — so imported
+                          paid/sent invoices can be tied to a job without unlocking. */}
+                      {onLinkLine && canEdit && !jid && !isAddon ? (
+                        <button onClick={() => onLinkLine(idx)} disabled={jobBusy} className="text-xs font-semibold text-muted hover:text-primary disabled:opacity-40">
+                          {tInv.jobsSection.linkBtn}
                         </button>
-                      </>
-                    ) : editable && canEdit && (!jid || isAddon) && (onEditManualItem || onRemoveManualItem) ? (
-                      // Manual lines AND split-off add-on lines (loading fee, etc.):
-                      // per-line Edit/Remove by index so a stray fee can be deleted.
-                      <>
-                        {onEditManualItem ? (
-                          <button onClick={() => onEditManualItem(idx)} disabled={jobBusy} className="text-xs font-semibold text-muted hover:text-primary disabled:opacity-40">
-                            {ui.common.buttons.edit}
-                          </button>
-                        ) : null}
-                        {onRemoveManualItem ? (
-                          <button onClick={() => onRemoveManualItem(idx)} disabled={jobBusy} className="text-xs font-semibold text-red-500 hover:text-red-600 disabled:opacity-40">
+                      ) : null}
+                      {showActions ? (
+                        <>
+                          {onEditManualItem ? (
+                            <button onClick={() => onEditManualItem(idx)} disabled={jobBusy} className="text-xs font-semibold text-muted hover:text-primary disabled:opacity-40">
+                              {ui.common.buttons.edit}
+                            </button>
+                          ) : null}
+                          {onMoveJob ? (
+                            <button onClick={() => onMoveJob(jid!)} disabled={jobBusy} className="text-xs font-semibold text-muted hover:text-primary disabled:opacity-40">
+                              {tInv.jobsSection.moveBtn}
+                            </button>
+                          ) : null}
+                          <button onClick={() => onRemoveJob!(jid!)} disabled={jobBusy} className="text-xs font-semibold text-red-500 hover:text-red-600 disabled:opacity-40">
                             {tInv.jobsSection.removeBtn}
                           </button>
-                        ) : null}
-                      </>
-                    ) : null}
+                        </>
+                      ) : editable && canEdit && (!jid || isAddon) && (onEditManualItem || onRemoveManualItem) ? (
+                        // Manual lines AND split-off add-on lines (loading fee, etc.):
+                        // per-line Edit/Remove by index so a stray fee can be deleted.
+                        <>
+                          {onEditManualItem ? (
+                            <button onClick={() => onEditManualItem(idx)} disabled={jobBusy} className="text-xs font-semibold text-muted hover:text-primary disabled:opacity-40">
+                              {ui.common.buttons.edit}
+                            </button>
+                          ) : null}
+                          {onRemoveManualItem ? (
+                            <button onClick={() => onRemoveManualItem(idx)} disabled={jobBusy} className="text-xs font-semibold text-red-500 hover:text-red-600 disabled:opacity-40">
+                              {tInv.jobsSection.removeBtn}
+                            </button>
+                          ) : null}
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 self-start">
                     {onToggleLineExcluded && canEdit ? (
                       <button
                         type="button"

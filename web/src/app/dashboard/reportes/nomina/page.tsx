@@ -31,6 +31,7 @@ import { formulaJobFieldRefs, type FormulaFieldDef } from '@amixos/shared/lib/pa
 import { localizeTemplates } from '@amixos/shared/lib/fieldTemplates';
 import { logAudit } from '@amixos/shared/lib/audit';
 import { todayLocalISO } from '@amixos/shared/lib/format';
+import { findUnpaidPeriods, type UnpaidPeriod } from '@amixos/shared/lib/payrollUnpaid';
 import { confirm as confirmDialog, alertMessage } from '@amixos/shared/ui/confirmBus';
 import { fetchEmployeeLocations, employeeIdsAtLocation, type EmployeeLocation } from '@amixos/shared/lib/locations';
 import { LocationSwitcher } from '@/components/dashboard/LocationSwitcher';
@@ -156,6 +157,10 @@ export default function NominaPage() {
     return Array.from(new Set(refs.map(r => r.k))).sort();
   }, [business?.payroll_config]);
   const jcfKeysStr = jcfKeys.join(',');
+
+  // Closed periods where someone earned pay but nothing is recorded (banner).
+  // Re-checked whenever this screen's payments reload (e.g. after Mark paid).
+  const [unpaid, setUnpaid] = useState<UnpaidPeriod[]>([]);
 
   const load = useCallback(async () => {
     if (!business) return;
@@ -286,6 +291,18 @@ export default function NominaPage() {
   // Scope the paid workers to the active branch: only employees assigned to it.
   // "All locations" (null) pays everyone. Workers with no branch assignment are
   // excluded from a branch view (mirrors the Team list's branch filter).
+  useEffect(() => {
+    if (!business || !canManage) return;
+    let live = true;
+    void findUnpaidPeriods(supabase, {
+      businessId: business.id, frequency, anchor: parsePayrollAnchor(anchorDate), customDays,
+      config, jcfKeys,
+      employeeIds: activeLocationId ? employeeIdsAtLocation(empLocations, activeLocationId) : null,
+    }).then(r => { if (live) setUnpaid(r); }).catch(() => {});
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business?.id, canManage, frequency, anchorDate, customDays, config, jcfKeysStr, activeLocationId, empLocations, payments]);
+
   const scopedInputs = useMemo(() => {
     if (!activeLocationId) return inputs;
     const ids = employeeIdsAtLocation(empLocations, activeLocationId);
@@ -356,8 +373,11 @@ export default function NominaPage() {
 
   // Each confirm ADDS a payment record (ledger) — partial checks stack up
   // within the period. Requires migration 126 (drops the one-per-period key).
-  const onMarkPaid = async (employeeId: string, method: 'cash' | 'check', checkNumber: string, bonus: number, amount: number, hoursCovered: number, components: Record<string, number> | null, periodStart?: string, adjustments?: PayAdjustments): Promise<boolean> => {
+  const onMarkPaid = async (employeeId: string, method: 'cash' | 'check', checkNumber: string, bonus: number, amount: number, hoursCovered: number, components: Record<string, number> | null, periodStart?: string, adjustments?: PayAdjustments, paidOn?: string): Promise<boolean> => {
     if (!business) return false;
+    // A past "Paid on" date is stored at local noon (created_at = paid date in
+    // Payment history); today keeps the real timestamp.
+    const paidPast = paidOn && paidOn !== todayLocalISO() ? new Date(`${paidOn}T12:00:00`).toISOString() : null;
     const row = rows.find(r => r.employeeId === employeeId);
     setBusy(true);
     // Manual payments may target a PAST period — resolve its exact bounds.
@@ -386,6 +406,7 @@ export default function NominaPage() {
             p_start: target.startStr, p_end: target.endStr,
           })).data ?? null,
       created_by: user?.id ?? null,
+      ...(paidPast ? { paid_at: paidPast, created_at: paidPast } : {}),
       // Quick deduct / add + loan repayment — why the check differs from gross.
       ...(adjustments ? checkAdjustmentFields(adjustments) : {}),
     }).select('id').single();
@@ -393,7 +414,7 @@ export default function NominaPage() {
     if (error) { setBusy(false); await alertMessage({ message: error.message }); return false; }
     // A loan repayment also goes in the loan ledger, linked to this check.
     const loanRow = adjustments && paid
-      ? loanRepaymentRow({ businessId: business.id, employeeId, paymentId: paid.id, entryDate: todayLocalISO(), createdBy: user?.id ?? null, adjustments })
+      ? loanRepaymentRow({ businessId: business.id, employeeId, paymentId: paid.id, entryDate: paidOn || todayLocalISO(), createdBy: user?.id ?? null, adjustments })
       : null;
     if (loanRow) {
       const { error: loanErr } = await supabase.from('employee_loans').insert(loanRow);
@@ -539,6 +560,7 @@ export default function NominaPage() {
       periodOptions={periodOptions}
       periodOffset={offset}
       onPickPeriod={setOffset}
+        unpaidPeriods={unpaid.map(u => ({ offset: u.offset, count: u.workers.length, label: labelFor(getPayrollPeriod(frequency, new Date(), u.offset, parsePayrollAnchor(anchorDate), customDays)) }))}
       rows={rows}
       locationSwitcher={<LocationSwitcher />}
       config={config}

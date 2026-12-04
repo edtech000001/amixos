@@ -95,6 +95,8 @@ export function OfflineSyncBanner() {
         style={{
           flexDirection: 'row',
           alignItems: 'center',
+          // Centered: the Duo / iPad screen corner clips a left-aligned icon.
+          justifyContent: 'center',
           gap: 8,
           paddingHorizontal: 16,
           paddingVertical: 10,
@@ -106,7 +108,7 @@ export function OfflineSyncBanner() {
         ) : (
           <Icon size={18} color={banner.fg} />
         )}
-        <Text style={{ flex: 1, color: banner.fg, fontWeight: '600', fontSize: 13 }}>
+        <Text style={{ flexShrink: 1, color: banner.fg, fontWeight: '600', fontSize: 13, textAlign: 'center' }}>
           {banner.text}
         </Text>
         {errors > 0 && (

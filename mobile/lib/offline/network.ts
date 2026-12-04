@@ -49,9 +49,43 @@ export function onReconnect(listener: ReconnectListener): () => void {
 function applyOnline(online: boolean) {
   const was = useNetworkStore.getState().isOnline;
   useNetworkStore.getState().setOnline(online);
+  if (online) stopRecheck(); else startRecheck();
   if (online && !was) {
     for (const l of reconnectListeners) l();
   }
+}
+
+// A failed request (mutate / sync runner) marks us offline on its own. NetInfo
+// only emits on a CHANGE, so after a brief dead zone it may never send the
+// "online" event that clears it — the banner stuck until an app restart. So
+// while offline we actively re-check every few seconds until we're back.
+const RECHECK_MS = 4000;
+let recheckTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopRecheck() {
+  if (recheckTimer) { clearInterval(recheckTimer); recheckTimer = null; }
+}
+
+function startRecheck() {
+  if (recheckTimer) return;
+  recheckTimer = setInterval(() => {
+    if (useNetworkStore.getState().isOnline) { stopRecheck(); return; }
+    if (AppState.currentState !== 'active') return;
+    const ni = getNetInfo();
+    if (ni) {
+      // refresh() runs a fresh reachability probe (fetch() may return the cached one).
+      void ni.refresh().then((state: any) => applyOnline(deriveOnline(state))).catch(() => {});
+    } else {
+      // Degraded mode: no way to probe — assume back; the next failed write re-marks.
+      applyOnline(true);
+    }
+  }, RECHECK_MS);
+}
+
+/** Call when a request failed with a network error. */
+export function markOffline() {
+  useNetworkStore.getState().setOnline(false);
+  startRecheck();
 }
 
 // NetInfo state → boolean. `isInternetReachable` is null while unknown; only a
@@ -88,6 +122,11 @@ export function startNetworkMonitor(): () => void {
 
   const NetInfo = getNetInfo();
   if (NetInfo) {
+    // Defaults re-probe an unreachable connection only after a 15s request
+    // timeout — too slow when driving in and out of signal.
+    try {
+      NetInfo.configure({ reachabilityShortTimeout: 3000, reachabilityRequestTimeout: 6000 });
+    } catch {}
     const unsub = NetInfo.addEventListener((state: any) => applyOnline(deriveOnline(state)));
     teardowns.push(unsub);
     void NetInfo.fetch().then((state: any) => applyOnline(deriveOnline(state)));
@@ -114,6 +153,7 @@ export function startNetworkMonitor(): () => void {
 
   return () => {
     for (const t of teardowns) t();
+    stopRecheck();
     started = false;
   };
 }

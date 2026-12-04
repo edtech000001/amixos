@@ -1237,7 +1237,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
     } catch {
       // Couldn't render — fall back to the online invoice page.
       const token = await ensureShareToken();
-      await WebBrowser.openBrowserAsync(`${WEB_APP_URL}/factura/${token}`);
+      await WebBrowser.openBrowserAsync(`${WEB_APP_URL}/${locale === 'en' ? 'invoice' : 'factura'}/${token}`);
     }
   };
 
@@ -1254,7 +1254,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
   const shareLink = async () => {
     const token = await ensureShareToken();
     const base = WEB_APP_URL;
-    const url = `${base}/factura/${token}`;
+    const url = `${base}/${locale === 'en' ? 'invoice' : 'factura'}/${token}`;
     await Share.share({ message: url, url });
   };
 
@@ -1320,7 +1320,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
     if (!toList.length) { Alert.alert('', tInv.sendNoEmail); return; }
     const token = await ensureShareToken();
     const base = WEB_APP_URL;
-    const url = `${base}/factura/${token}`;
+    const url = `${base}/${locale === 'en' ? 'invoice' : 'factura'}/${token}`;
     // Delivery mode (Ajustes → Facturas → Email delivery). Default = attach PDF.
     const delivery = business?.invoice_email_delivery || 'pdf';
     const includeLink = delivery === 'link' || delivery === 'both';

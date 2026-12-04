@@ -506,13 +506,20 @@ export default function GenerarPreciosPage() {
                     <div className="absolute z-30 mt-1 left-0 right-0 max-h-72 overflow-y-auto rounded-xl border border-border-soft bg-card shadow-lg py-1">
                       {filteredClients.length === 0 ? (
                         <p className="px-3 py-2 text-sm text-faint">{t.noClientMatches}</p>
-                      ) : filteredClients.slice(0, 80).map(c => (
-                        <button key={c.id} type="button"
-                          onMouseDown={() => { setClientId(c.id); setClientQuery(''); setClientListOpen(false); }}
-                          className={`w-full text-left px-3 py-2 text-sm hover:bg-surface ${c.id === clientId ? 'text-primary font-semibold' : 'text-ink'}`}>
-                          {clientName(c)}{c.state ? <span className="text-faint"> ({c.state})</span> : null}
-                        </button>
-                      ))}
+                      ) : filteredClients.slice(0, 80).map(c => {
+                        // Name on top, company · state underneath (mobile picker twin).
+                        const person = `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim();
+                        const company = c.company?.trim() ?? '';
+                        const sub = [person && company && company !== person ? company : '', c.state ?? ''].filter(Boolean).join(' · ');
+                        return (
+                          <button key={c.id} type="button"
+                            onMouseDown={() => { setClientId(c.id); setClientQuery(''); setClientListOpen(false); }}
+                            className={`w-full text-left px-3 py-2 border-b border-border-soft last:border-b-0 hover:bg-surface ${c.id === clientId ? 'bg-primary/5' : ''}`}>
+                            <span className={`block truncate text-sm ${c.id === clientId ? 'text-primary font-semibold' : 'text-ink'}`}>{person || company || '—'}</span>
+                            <span className="block truncate text-xs text-faint">{sub || '\u00a0'}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   ) : null}
                 </div>

@@ -373,12 +373,24 @@ export default function ImportClientsModal({ open, businessId, templates, locati
           const { data: have } = await supabase
             .from('client_contacts').select('id, name, email').eq('client_id', id);
           const plan = mergeContacts((have ?? []) as ContactLite[], b.contacts ?? [], strategy);
-          if (strategy === 'replace' && (have ?? []).length) {
-            await supabase.from('client_contacts').delete().eq('client_id', id);
-          }
+          // Add the file's contacts FIRST, then drop the old ones — so a failed
+          // insert can't leave the client with no contacts (or the stale ones)
+          // while the import reports success.
+          let insertErr: { message?: string } | null = null;
           if (plan.toInsert.length) {
-            await supabase.from('client_contacts')
-              .insert(plan.toInsert.map(ct => ({ business_id: businessId, client_id: id, ...ct })));
+            ({ error: insertErr } = await supabase.from('client_contacts')
+              .insert(plan.toInsert.map(ct => ({ business_id: businessId, client_id: id, ...ct }))));
+          }
+          const oldIds = ((have ?? []) as { id: string }[]).map(r => r.id);
+          const delRes = !insertErr && strategy === 'replace' && oldIds.length
+            ? await supabase.from('client_contacts').delete().in('id', oldIds)
+            : null;
+          const err = insertErr ?? delRes?.error;
+          if (err) {
+            failedRows.push({
+              label: [b.entry.first_name, b.entry.last_name].filter(Boolean).join(' ') || String(b.entry.company ?? '—'),
+              reason: `${locale === 'en' ? 'Contacts not updated' : 'Contactos no actualizados'}: ${err.message ?? ''}`,
+            });
           }
         }
         mergedCount++;

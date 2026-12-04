@@ -183,7 +183,13 @@ export default function FacturasPreciosPage() {
   const clientOptions = useMemo(
     () => [...clients]
       .sort((a, b) => clientName(a).localeCompare(clientName(b), 'es', { sensitivity: 'base' }))
-      .map(cl => ({ value: cl.id, label: `${clientName(cl)}${cl.state ? ` (${cl.state})` : ''}` })),
+      .map(cl => {
+        // Name on top, company · state underneath (like the job form's picker).
+        const person = `${cl.first_name ?? ''} ${cl.last_name ?? ''}`.trim();
+        const company = cl.company?.trim() ?? '';
+        const sub = [person && company && company !== person ? company : '', cl.state ?? ''].filter(Boolean).join(' · ');
+        return { value: cl.id, label: person || company || '—', sublabel: sub || undefined };
+      }),
     [clients],
   );
   const stateOptions = useMemo(

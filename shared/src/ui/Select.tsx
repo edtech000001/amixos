@@ -3,12 +3,16 @@ import { View, Text, Pressable, TextInput, Modal as RNModal, ScrollView, Platfor
 import { ChevronDown, Check, Search, X } from 'lucide-react-native';
 import { clsx } from 'clsx';
 import { useThemeColors } from '../theme';
+import { useLang } from '../i18n/context';
 import { SHEET_BACKDROP } from './sheetBackdrop';
 import { useSheetSides } from './useSheetSides';
 
 export interface SelectOption {
   value: string;
   label: string;
+  /** Optional second line in the sheet (e.g. a client's company · state).
+   *  Searchable; the closed field still shows `label` only. */
+  sublabel?: string;
 }
 
 interface SelectProps {
@@ -51,6 +55,7 @@ export function Select({
 }: SelectProps) {
   const sheetSides = useSheetSides();
   const c = useThemeColors();
+  const en = useLang().locale === 'en';
   const borderClass = error
     ? 'border-red-300'
     : highlight
@@ -61,11 +66,13 @@ export function Select({
   const selected = options.find(o => o.value === value);
   const displayText = selected?.label ?? placeholder ?? '';
 
+  const hasSublabels = options.some(o => o.sublabel);
   const filteredOptions = useMemo(() => {
     if (!searchable || !query.trim()) return options;
     const q = query.trim().toLowerCase();
     return options.filter(
-      o => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q),
+      o => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q)
+        || !!o.sublabel?.toLowerCase().includes(q),
     );
   }, [searchable, query, options]);
 
@@ -138,8 +145,9 @@ export function Select({
                   // No w-full: it fights the side margins (the column stretches it).
                   'bg-card rounded-t-3xl overflow-hidden pb-6',
                   // Fixed height when searchable so the sheet doesn't shrink /
-                  // jump as results are filtered; otherwise size to content.
-                  searchable ? 'h-[75%]' : 'max-h-[75%]',
+                  // jump as results are filtered; tall because the keyboard
+                  // covers its bottom half. Otherwise size to content.
+                  searchable ? 'h-[90%]' : 'max-h-[75%]',
                 )}
                 style={sheetSides}
               >
@@ -161,7 +169,7 @@ export function Select({
                     <TextInput
                       value={query}
                       onChangeText={setQuery}
-                      placeholder={searchPlaceholder ?? 'Buscar…'}
+                      placeholder={searchPlaceholder ?? (en ? 'Search…' : 'Buscar…')}
                       placeholderTextColor={c.faint}
                       autoFocus
                       autoCorrect={false}
@@ -180,7 +188,7 @@ export function Select({
                 <ScrollView className={clsx(searchable && 'flex-1')} keyboardShouldPersistTaps="handled">
                   {filteredOptions.length === 0 ? (
                     <Text className="text-sm text-faint px-5 py-4">
-                      {searchEmptyText ?? 'Sin resultados.'}
+                      {searchEmptyText ?? (en ? 'No results.' : 'Sin resultados.')}
                     </Text>
                   ) : null}
                   {filteredOptions.map(o => {
@@ -195,16 +203,27 @@ export function Select({
                         className={clsx(
                           'flex-row items-center justify-between px-5 py-3.5 active:bg-surface',
                           isSelected && 'bg-primary/5',
+                          // Hairline rows in long searchable lists so names
+                          // don't run together.
+                          searchable && 'border-b border-border-soft',
                         )}
                       >
-                        <Text
-                          className={clsx(
-                            'text-sm flex-1',
-                            isSelected ? 'text-primary font-semibold' : 'text-ink',
-                          )}
-                        >
-                          {o.label}
-                        </Text>
+                        <View className="flex-1">
+                          <Text
+                            numberOfLines={1}
+                            className={clsx(
+                              hasSublabels ? 'text-base' : 'text-sm',
+                              isSelected ? 'text-primary font-semibold' : 'text-ink',
+                            )}
+                          >
+                            {o.label}
+                          </Text>
+                          {/* Two-line list → every row keeps the second line
+                             (blank when empty) so rows stay the same height. */}
+                          {hasSublabels ? (
+                            <Text numberOfLines={1} className="text-xs text-faint mt-0.5">{o.sublabel || ' '}</Text>
+                          ) : null}
+                        </View>
                         {isSelected ? <Check size={16} className="text-primary" /> : null}
                       </Pressable>
                     );

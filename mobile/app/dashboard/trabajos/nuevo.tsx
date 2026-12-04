@@ -2567,7 +2567,7 @@ export function JobForm({ embeddedEditId, onDone }: { embeddedEditId?: string; o
             <ScrollView className="flex-1" keyboardShouldPersistTaps="handled">
               <Pressable
                 onPress={() => pickClient('')}
-                className="flex-row items-center justify-between px-5 py-3.5 active:bg-surface"
+                className="flex-row items-center justify-between px-5 py-3.5 border-b border-border-soft active:bg-surface"
               >
                 <Text className={`text-base ${!clientId ? 'text-primary font-semibold' : 'text-muted'}`}>
                   {t.clientNone}
@@ -2581,7 +2581,7 @@ export function JobForm({ embeddedEditId, onDone }: { embeddedEditId?: string; o
                   <Pressable
                     key={cl.id}
                     onPress={() => { ensureClientInList(cl); pickClient(cl.id); }}
-                    className={`flex-row items-center justify-between px-5 py-3.5 active:bg-surface ${
+                    className={`flex-row items-center justify-between px-5 py-3.5 border-b border-border-soft active:bg-surface ${
                       isSel ? 'bg-primary/5' : ''
                     }`}
                   >
@@ -2594,11 +2594,11 @@ export function JobForm({ embeddedEditId, onDone }: { embeddedEditId?: string; o
                       >
                         {top}
                       </Text>
-                      {sub ? (
-                        <Text className="text-xs text-faint mt-0.5" numberOfLines={1}>
-                          {sub}
-                        </Text>
-                      ) : null}
+                      {/* Always two lines (blank sub keeps the space) so every
+                         row — and divider — sits at the same height. */}
+                      <Text className="text-xs text-faint mt-0.5" numberOfLines={1}>
+                        {sub || ' '}
+                      </Text>
                       {(() => {
                         const ct = matchedContactOf(cl);
                         return ct ? (

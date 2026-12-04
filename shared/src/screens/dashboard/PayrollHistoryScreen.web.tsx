@@ -89,6 +89,9 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
   const narrowed = search.trim() !== '' || !!dateFrom || !!dateTo;
   const clearNarrowing = () => { setSearch(''); setDateFrom(''); setDateTo(''); };
   const dateActive = !!(dateFrom || dateTo);
+  // Flag a year other than this one beside From / To — a preset (e.g. Last
+  // year) leaves the date on that year, so a custom day is easily picked there.
+  const otherYear = (d: string) => !!d && d.slice(0, 4) !== String(new Date().getFullYear());
   // Recomputed per render so a tab left open past midnight stays correct.
   const presets = buildHistoryRangePresets(t.historyPresets, payPeriod);
   const [periodListOpen, setPeriodListOpen] = useState(false);
@@ -404,14 +407,14 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
                     ) : null}
                   </div>
                 ) : null}
-                <label className="block text-xs font-medium text-muted mb-1">{fullDate.from}</label>
+                <label className="flex items-center gap-2 text-xs font-medium text-muted mb-1">{fullDate.from}{otherYear(dateFrom) ? <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-bold text-warning">{dateFrom.slice(0, 4)}</span> : null}</label>
                 <input
                   type="date"
                   value={dateFrom}
                   onChange={e => setDateFrom(e.target.value)}
                   className="w-full mb-3 rounded-xl border border-border bg-card px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary"
                 />
-                <label className="block text-xs font-medium text-muted mb-1">{fullDate.to}</label>
+                <label className="flex items-center gap-2 text-xs font-medium text-muted mb-1">{fullDate.to}{otherYear(dateTo) ? <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-bold text-warning">{dateTo.slice(0, 4)}</span> : null}</label>
                 <input
                   type="date"
                   value={dateTo}

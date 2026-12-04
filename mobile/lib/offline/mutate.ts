@@ -15,7 +15,7 @@
 
 import { GALLERY_PHOTO_TABLES, uploadGalleryPhoto } from '@/lib/photoThumbs';
 import { createSupabaseClient } from '@/lib/supabase';
-import { useNetworkStore } from './network';
+import { useNetworkStore, markOffline } from './network';
 import { useOutboxStore, type NewOutboxOp } from './outbox';
 import { drainOutbox } from './syncRunner';
 import { isNetworkError, isDuplicateError, isAuthError } from './util';
@@ -53,7 +53,7 @@ export async function queuedInsert<T = unknown>(args: InsertArgs): Promise<Mutat
       // Real rejection (RLS/constraint) → surface it. Network OR expired-token
       // → queue (the runner refreshes the session + retries).
       if (!isNetworkError(err) && !isAuthError(err)) throw err;
-      if (isNetworkError(err)) useNetworkStore.getState().setOnline(false);
+      if (isNetworkError(err)) markOffline();
       // fall through to queue
     }
   }
@@ -82,7 +82,7 @@ export async function queuedUpdate(args: UpdateArgs): Promise<MutateResult> {
       return { queued: false };
     } catch (err) {
       if (!isNetworkError(err) && !isAuthError(err)) throw err;
-      if (isNetworkError(err)) useNetworkStore.getState().setOnline(false);
+      if (isNetworkError(err)) markOffline();
     }
   }
   enqueue({ table, op: 'update', payload, match, businessId, label });
@@ -111,7 +111,7 @@ export async function queuedDelete(args: DeleteArgs): Promise<MutateResult> {
       return { queued: false };
     } catch (err) {
       if (!isNetworkError(err) && !isAuthError(err)) throw err;
-      if (isNetworkError(err)) useNetworkStore.getState().setOnline(false);
+      if (isNetworkError(err)) markOffline();
     }
   }
   enqueue({ table, op: 'delete', match, payload: {}, businessId, label });
@@ -153,7 +153,7 @@ export async function queuedUpload(args: UploadArgs): Promise<MutateResult> {
       return { queued: false };
     } catch (err) {
       if (!isNetworkError(err) && !isAuthError(err)) throw err;
-      if (isNetworkError(err)) useNetworkStore.getState().setOnline(false);
+      if (isNetworkError(err)) markOffline();
     }
   }
   enqueue({ table, op: 'upload', payload, businessId, label, localUri, bucket, storagePath, contentType });

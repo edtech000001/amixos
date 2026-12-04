@@ -26,6 +26,14 @@ const nextConfig = {
     'expo-status-bar',
     'expo-router',
   ],
+  // English public links for client-facing documents — same pages, the URL
+  // just reads naturally for English-speaking clients. Spanish links keep working.
+  async rewrites() {
+    return [
+      { source: '/invoice/:token', destination: '/factura/:token' },
+      { source: '/proposal/:token', destination: '/propuesta/:token' },
+    ];
+  },
   images: {
     remotePatterns: [
       {

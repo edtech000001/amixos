@@ -619,7 +619,7 @@ export function JobDetail({ embeddedId, onClose, onOpen, onChanged, onEdit }: {
       await supabase.from('jobs').update({ share_token: token }).eq('id', job.id);
       setJob((prev) => (prev ? { ...prev, share_token: token } : prev));
     }
-    const url = `${WEB_APP_URL}/propuesta/${token}`;
+    const url = `${WEB_APP_URL}/${locale === 'en' ? 'proposal' : 'propuesta'}/${token}`;
     try {
       const result = await Share.share({
         message: `${job.title}\n${url}`,
@@ -828,7 +828,7 @@ export function JobDetail({ embeddedId, onClose, onOpen, onChanged, onEdit }: {
       setJob((prev) => (prev ? { ...prev, share_token: token } : prev));
     }
     const webUrl = WEB_APP_URL;
-    const url = `${webUrl}/propuesta/${token}`;
+    const url = `${webUrl}/${locale === 'en' ? 'proposal' : 'propuesta'}/${token}`;
     const proposalTpl = customEmail('proposal', business ? await fetchEmailTemplates(supabase, business.id) : {});
     const { subject, body } = renderInvoiceEmail({
       // Custom wording from Ajustes → Correos (blank = the defaults).

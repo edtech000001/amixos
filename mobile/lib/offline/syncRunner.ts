@@ -24,7 +24,7 @@ function currentAuthUserId(): string | null {
     return null;
   }
 }
-import { useNetworkStore, onReconnect } from './network';
+import { useNetworkStore, onReconnect, markOffline } from './network';
 import { isNetworkError, isDuplicateError, isAuthError } from './util';
 
 async function applyOp(op: OutboxOp): Promise<void> {
@@ -113,7 +113,7 @@ export async function drainOutbox(): Promise<void> {
         if (isNetworkError(err)) {
           // Lost the connection mid-drain — put it back and stop the pass.
           useOutboxStore.getState().patch(next.id, { status: 'pending' });
-          useNetworkStore.getState().setOnline(false);
+          markOffline();
           break;
         }
         // Server rejected it — won't fix itself on retry. Park as error.

@@ -3498,6 +3498,16 @@ export type DashboardDict = {
       manualWorkerLabel: string;
       manualSelectWorker: string;
       manualPeriodLabel: string;
+      /** "Paid on" date in the payment sheets (defaults to today). */
+      paidOnLabel: string;
+      /** Closed period with earned pay but no payment recorded. {{period}}, {{count}}. */
+      unpaidBannerOne: string;
+      unpaidBannerMany: string;
+      unpaidReview: string;
+      unpaidMore: string;
+      /** Collapsed banner: {{count}} closed periods with unrecorded pay. */
+      unpaidSummaryOne: string;
+      unpaidSummaryMany: string;
       clearPaymentsLabel: string;
       clearPaymentsConfirm: string;
       totalPending: string;
@@ -7105,6 +7115,13 @@ export const dashboard: Record<Locale, DashboardDict> = {
         manualWorkerLabel: 'Empleado',
         manualSelectWorker: 'Seleccionar empleado',
         manualPeriodLabel: 'Período de pago',
+        paidOnLabel: 'Fecha de pago',
+        unpaidBannerOne: '{{period}}: 1 trabajador con pago pendiente de registrar',
+        unpaidBannerMany: '{{period}}: {{count}} trabajadores con pago pendiente de registrar',
+        unpaidReview: 'Revisar',
+        unpaidMore: '+{{count}} períodos más',
+        unpaidSummaryOne: '1 período pasado con pagos sin registrar',
+        unpaidSummaryMany: '{{count}} períodos pasados con pagos sin registrar',
         clearPaymentsLabel: 'Anular todos los pagos',
         clearPaymentsConfirm: '¿Anular todos los pagos de este período para {{name}}? Se quedan en el historial marcados como anulados.',
         totalPending: 'Pendiente por pagar',
@@ -10743,6 +10760,13 @@ export const dashboard: Record<Locale, DashboardDict> = {
         manualWorkerLabel: 'Employee',
         manualSelectWorker: 'Select employee',
         manualPeriodLabel: 'Pay period',
+        paidOnLabel: 'Paid on',
+        unpaidBannerOne: '{{period}}: 1 worker earned pay but no payment is recorded',
+        unpaidBannerMany: '{{period}}: {{count}} workers earned pay but no payment is recorded',
+        unpaidReview: 'Review',
+        unpaidMore: '+{{count}} more periods',
+        unpaidSummaryOne: '1 past pay period has unrecorded pay',
+        unpaidSummaryMany: '{{count}} past pay periods have unrecorded pay',
         clearPaymentsLabel: 'Void all payments',
         clearPaymentsConfirm: 'Void all payments for {{name}} in this period? They stay in Payment history marked as voided.',
         totalPending: 'Pending to pay',

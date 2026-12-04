@@ -3,7 +3,7 @@ import type { PullRefreshControl } from '../../ui/usePullRefresh';
 import { SkeletonList } from '../../ui/Skeleton';
 import { View, Text, Pressable, ScrollView, TextInput, Modal as RNModal, Alert, Keyboard, useWindowDimensions, KeyboardAvoidingView, Platform } from 'react-native';
 import { PressableScale } from '../../ui/PressableScale';
-import { ChevronLeft, ChevronRight, Check, Banknote, FileText, Landmark, X, Wrench, Truck, Clock, Settings, List, LayoutGrid, History, Trash2, Pencil, Search, ChevronDown, Ban } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Check, Banknote, FileText, Landmark, X, Wrench, Truck, Clock, Settings, List, LayoutGrid, History, Trash2, Pencil, Search, ChevronDown, Ban, AlertTriangle } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLang } from '../../i18n';
@@ -103,7 +103,11 @@ export interface PayrollScreenProps {
   config: PayrollConfig;
   onConfigChange: (c: PayrollConfig) => void;
   /** Per-worker overtime (settings sheet list). Changes save instantly. */
-  onMarkPaid: (employeeId: string, method: PayMethod, checkNumber: string, bonus: number, amount: number, hoursCovered: number, components: Record<string, number> | null, periodStart?: string, adjustments?: PayAdjustments) => Promise<boolean> | void;
+  /** paidOn: YYYY-MM-DD the money actually went out (defaults to today). */
+  onMarkPaid: (employeeId: string, method: PayMethod, checkNumber: string, bonus: number, amount: number, hoursCovered: number, components: Record<string, number> | null, periodStart?: string, adjustments?: PayAdjustments, paidOn?: string) => Promise<boolean> | void;
+  /** Closed periods where someone earned pay but no payment is recorded
+   *  (see findUnpaidPeriods) — shown as a banner that jumps to the period. */
+  unpaidPeriods?: { offset: number; label: string; count: number }[];
   onDeletePayment: (paymentId: string) => void;
   /** Opens a job from the hours-breakdown list. */
   onJobPress?: (jobId: string, employeeId: string) => void;
@@ -189,9 +193,11 @@ export function PayrollScreen({
   onLoanRepayment,
   onDeleteLoan,
   onEditLoan,
+  unpaidPeriods,
 }: PayrollScreenProps) {
   const sheetSides = useSheetSides();
   const [periodPickOpen, setPeriodPickOpen] = useState(false);
+  const [unpaidOpen, setUnpaidOpen] = useState(false);
   // Picker sections: periods grouped by the month they end in, newest first.
   const periodGroups = (periodOptions ?? []).reduce<{ group: string; items: NonNullable<typeof periodOptions> }[]>((acc, o) => {
     const g = o.group ?? '';
@@ -325,6 +331,7 @@ export function PayrollScreen({
     setManualMethod(defaultPayMethod);
     setManualCheck('');
     setManualPeriod(periodStartStr ?? manualPeriods[0]?.start ?? '');
+    setManualPaidOn(todayStr());
     setWorkerSearch('');
     setManualOpen(true);
   };
@@ -364,7 +371,8 @@ export function PayrollScreen({
     const deduct = Math.min(parseFloat(manualLoanDeduct) || 0, Math.max(manualLoanOwed, 0));
     const worker = manualWorker;
     void onMarkPaid(worker, manualMethod, manualMethod === 'check' ? manualCheck.trim() : '', 0, amt, parseFloat(manualHours) || 0, null, manualPeriod || undefined,
-      { loan: deduct, deduct: advanceAmt, deductReason: advanceReason || t.deductReasonDefault, add: addAmt, addReason, methodNote: loanNoteFor(manualMethod, manualCheck) });
+      { loan: deduct, deduct: advanceAmt, deductReason: advanceReason || t.deductReasonDefault, add: addAmt, addReason, methodNote: loanNoteFor(manualMethod, manualCheck) },
+      manualPaidOn || undefined);
     setManualOpen(false);
   };
 
@@ -398,6 +406,9 @@ export function PayrollScreen({
   // Check is the default — it's how these crews get paid most of the time.
   const [method, setMethod] = useState<PayMethod>(defaultPayMethod);
   const [checkNumber, setCheckNumber] = useState('');
+  // When the money actually went out — a check marked late keeps its real date.
+  const [paidOn, setPaidOn] = useState('');
+  const [manualPaidOn, setManualPaidOn] = useState('');
   const [bonus, setBonus] = useState('');
   // Typed amount when the computed pay is $0 (salary not set, already paid…) —
   // saves going through Record payment.
@@ -510,6 +521,7 @@ export function PayrollScreen({
     setPayRow(row);
     setMethod(defaultPayMethod);
     setCheckNumber('');
+    setPaidOn(todayStr());
     setBonus('');
     setPayAmount('');
     setLoanDeduct('');
@@ -538,6 +550,7 @@ export function PayrollScreen({
       undefined,
       // Saved with the check (linked to it) — the payment stays at full gross.
       { loan: deduct, deduct: advanceAmt, deductReason: advanceReason || t.deductReasonDefault, add: addAmt, addReason, methodNote: loanNoteFor(method, checkNumber) },
+      paidOn || undefined,
     ));
     setPayRow(null);
   };
@@ -875,7 +888,52 @@ export function PayrollScreen({
 
     </>
   );
-  const topBlocks = <>{locationEl}{periodEl}{summaryEl}{actionsEl}</>;
+  // Unpaid closed periods — full-width banner; tap → sheet listing them.
+  const unpaidEl = canManage && unpaidPeriods?.length ? (
+    <Pressable onPress={() => setUnpaidOpen(true)} accessibilityRole="button"
+      className="flex-row items-center gap-2 rounded-2xl px-4 py-3 active:opacity-70"
+      style={{ backgroundColor: `${c.warning}14`, borderWidth: 1, borderColor: `${c.warning}55` }}>
+      <AlertTriangle size={16} color={c.warning} />
+      <Text className="flex-1 text-sm font-semibold" style={{ color: c.warning }} numberOfLines={2}>
+        {(unpaidPeriods.length === 1 ? t.unpaidSummaryOne : t.unpaidSummaryMany).replace('{{count}}', String(unpaidPeriods.length))}
+      </Text>
+      <Text className="text-sm font-bold text-primary">{t.unpaidReview}</Text>
+    </Pressable>
+  ) : null;
+  const unpaidSheet = (
+    <RNModal visible={unpaidOpen && !!unpaidPeriods?.length} transparent animationType="fade" onRequestClose={() => setUnpaidOpen(false)}>
+      <View className="flex-1 justify-end">
+        <Pressable onPress={() => setUnpaidOpen(false)} style={SHEET_BACKDROP} />
+        <View className="bg-card rounded-t-3xl pt-3 pb-10" style={[sheetSides, { maxHeight: '80%' }]}>
+          <View className="items-center mb-2"><View className="w-10 h-1 bg-border rounded-full" /></View>
+          <View className="flex-row items-center justify-between px-5 pb-3">
+            <Text className="text-lg font-bold text-ink flex-1" numberOfLines={2}>
+              {((unpaidPeriods?.length ?? 0) === 1 ? t.unpaidSummaryOne : t.unpaidSummaryMany).replace('{{count}}', String(unpaidPeriods?.length ?? 0))}
+            </Text>
+            <Pressable onPress={() => setUnpaidOpen(false)} hitSlop={10} className="p-1 -mr-1 active:opacity-60">
+              <X size={22} color={c.faint} />
+            </Pressable>
+          </View>
+          <ScrollView>
+            {(unpaidPeriods ?? []).map(u => (
+              <Pressable key={u.offset} onPress={() => { setUnpaidOpen(false); onPickPeriod?.(u.offset); }} accessibilityRole="button"
+                className="flex-row items-center gap-3 px-5 py-3.5 border-t border-border-soft active:bg-surface">
+                <View className="flex-1">
+                  <Text className="text-base font-semibold text-ink" numberOfLines={1}>{u.label}</Text>
+                  <Text className="text-xs text-muted mt-0.5" numberOfLines={1}>
+                    {(u.count === 1 ? t.unpaidBannerOne : t.unpaidBannerMany).replace('{{period}}: ', '').replace('{{count}}', String(u.count))}
+                  </Text>
+                </View>
+                <Text className="text-sm font-bold text-primary">{t.unpaidReview}</Text>
+                <ChevronRight size={16} color={c.faint} />
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      </View>
+    </RNModal>
+  );
+  const topBlocks = <>{unpaidEl}{locationEl}{periodEl}{summaryEl}{actionsEl}</>;
   const searchBox = rows.length > 0 ? (
     <View className="flex-row items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
       <Search size={16} color={c.faint} />
@@ -889,6 +947,7 @@ export function PayrollScreen({
   const listScroll = (
       <ScrollView refreshControl={refreshControl} contentContainerClassName="px-5 py-5 pb-32 gap-4" keyboardShouldPersistTaps="handled">
         {split ? null : topBlocks}
+        {unpaidSheet}
         {searchBox}
         {rows.length > 0 ? (
           <View className="flex-row items-center justify-between -mt-1">
@@ -1074,6 +1133,7 @@ export function PayrollScreen({
 
       {split ? (
         <View className="px-5 pt-3 pb-3 gap-3 border-b border-border-soft">
+          {unpaidEl}
           <View className="flex-row items-center gap-3">
             {/* LocationSwitcher pads itself (px-5 pt-3) — cancel it inside the row. */}
             {locationSwitcher ? <View style={{ marginLeft: -20, marginRight: -8, marginTop: -12 }}>{locationSwitcher}</View> : null}
@@ -1160,6 +1220,10 @@ export function PayrollScreen({
                     </Pressable>
                   );
                 })}
+              </View>
+
+              <View className="mb-4">
+                <DatePicker label={t.paidOnLabel} value={manualPaidOn} onChange={v => setManualPaidOn(v || todayStr())} max={todayStr()} />
               </View>
 
               <View style={pairRow}>
@@ -1688,6 +1752,10 @@ export function PayrollScreen({
                   </Pressable>
                 );
               })}
+            </View>
+
+            <View className="mb-4">
+              <DatePicker label={t.paidOnLabel} value={paidOn} onChange={v => setPaidOn(v || todayStr())} max={todayStr()} />
             </View>
 
             <View style={pairRow}>

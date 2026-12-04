@@ -1020,17 +1020,17 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
 
   const onPrint = async () => {
     const token = await ensureShareToken();
-    window.open(`/factura/${token}?print=1`, '_blank');
+    window.open(`/${locale === 'en' ? 'invoice' : 'factura'}/${token}?print=1`, '_blank');
   };
   // "View invoice": the document exactly as the client receives it (also the
   // PDF's source) — check it before sending.
   const onViewInvoice = async () => {
     const token = await ensureShareToken();
-    window.open(`/factura/${token}`, '_blank');
+    window.open(`/${locale === 'en' ? 'invoice' : 'factura'}/${token}`, '_blank');
   };
   const onShareLink = async () => {
     const token = await ensureShareToken();
-    const url = `${window.location.origin}/factura/${token}`;
+    const url = `${window.location.origin}/${locale === 'en' ? 'invoice' : 'factura'}/${token}`;
     try {
       await navigator.clipboard.writeText(url);
       void alertMessage({ message: tInv.linkCopied });
@@ -1096,7 +1096,7 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
     const toParam = joinRecipients(recipients.to);
     const ccParam = recipients.cc.length ? `&cc=${encodeURIComponent(joinRecipients(recipients.cc))}` : '';
     const token = await ensureShareToken();
-    const url = `${window.location.origin}/factura/${token}`;
+    const url = `${window.location.origin}/${locale === 'en' ? 'invoice' : 'factura'}/${token}`;
     // Delivery mode (Ajustes → Facturas → Email delivery). Default = PDF.
     // The browser's mailto can't carry attachments, so for PDF we open the
     // print/save-as-PDF view alongside the email for the user to attach.
@@ -1154,7 +1154,7 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
     }
     // PDF (or both): open the printable view in a new tab so the user can save
     // the PDF and attach it (mailto can't attach files itself).
-    if (includePdf) window.open(`/factura/${token}?print=1`, '_blank');
+    if (includePdf) window.open(`/${locale === 'en' ? 'invoice' : 'factura'}/${token}?print=1`, '_blank');
     window.location.href = `mailto:${encodeURIComponent(toParam)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}${ccParam}`;
     if (opts?.resend) await afterResend();
     else await updateStatus('sent');

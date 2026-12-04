@@ -2,7 +2,7 @@
 
 import { useRef, useEffect, useState, useMemo, type ReactNode } from 'react';
 import { SkeletonList } from '../../ui/Skeleton';
-import { ChevronLeft, ChevronRight, Check, Banknote, FileText, Landmark, X, ChevronRight as Chevron, Wrench, Truck, Clock, Settings, List, LayoutGrid, History, Trash2, Pencil, Search, ChevronDown, Ban } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check, Banknote, FileText, Landmark, X, ChevronRight as Chevron, Wrench, Truck, Clock, Settings, List, LayoutGrid, History, Trash2, Pencil, Search, ChevronDown, Ban, AlertTriangle } from 'lucide-react';
 import { useLang } from '../../i18n';
 // Import DatePicker from its file, NOT the '../../ui' barrel: the barrel also
 // re-exports DateRangeSheet (react-native-safe-area-context), which isn't a web
@@ -101,7 +101,11 @@ export interface PayrollScreenProps {
   config: PayrollConfig;
   onConfigChange: (c: PayrollConfig) => void;
   /** Per-worker overtime (settings modal list). Changes save instantly. */
-  onMarkPaid: (employeeId: string, method: PayMethod, checkNumber: string, bonus: number, amount: number, hoursCovered: number, components: Record<string, number> | null, periodStart?: string, adjustments?: PayAdjustments) => Promise<boolean> | void;
+  /** paidOn: YYYY-MM-DD the money actually went out (defaults to today). */
+  onMarkPaid: (employeeId: string, method: PayMethod, checkNumber: string, bonus: number, amount: number, hoursCovered: number, components: Record<string, number> | null, periodStart?: string, adjustments?: PayAdjustments, paidOn?: string) => Promise<boolean> | void;
+  /** Closed periods where someone earned pay but no payment is recorded
+   *  (see findUnpaidPeriods) — shown as a banner that jumps to the period. */
+  unpaidPeriods?: { offset: number; label: string; count: number }[];
   onDeletePayment: (paymentId: string) => void;
   /** Opens a job from the hours-breakdown list. */
   onJobPress?: (jobId: string, employeeId: string) => void;
@@ -184,6 +188,7 @@ export function PayrollScreen({
   onLoanRepayment,
   onDeleteLoan,
   onEditLoan,
+  unpaidPeriods,
 }: PayrollScreenProps) {
   const { t: full } = useLang();
   const t = full.dashboard.reports.payroll;
@@ -192,6 +197,7 @@ export function PayrollScreen({
   // Settings modal — edits a DRAFT; nothing persists until Save.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [periodPickOpen, setPeriodPickOpen] = useState(false);
+  const [unpaidOpen, setUnpaidOpen] = useState(false);
   // Picker sections: periods grouped by the month they end in, newest first.
   const periodGroups = (periodOptions ?? []).reduce<{ group: string; items: NonNullable<typeof periodOptions> }[]>((acc, o) => {
     const g = o.group ?? '';
@@ -312,6 +318,7 @@ export function PayrollScreen({
     setManualMethod(defaultPayMethod);
     setManualCheck('');
     setManualPeriod(periodStartStr ?? manualPeriods[0]?.start ?? '');
+    setManualPaidOn(todayStr());
     setManualOpen(true);
   };
   // Record HOW a loan deduction was taken (check #, wire, cash) on the ledger
@@ -348,7 +355,8 @@ export function PayrollScreen({
     const deduct = Math.min(parseFloat(manualLoanDeduct) || 0, Math.max(manualLoanOwed, 0));
     const worker = manualWorker;
     void onMarkPaid(worker, manualMethod, manualMethod === 'check' ? manualCheck.trim() : '', 0, amt, parseFloat(manualHours) || 0, null, manualPeriod || undefined,
-      { loan: deduct, deduct: advanceAmt, deductReason: advanceReason || t.deductReasonDefault, add: addAmt, addReason, methodNote: loanNoteFor(manualMethod, manualCheck) });
+      { loan: deduct, deduct: advanceAmt, deductReason: advanceReason || t.deductReasonDefault, add: addAmt, addReason, methodNote: loanNoteFor(manualMethod, manualCheck) },
+      manualPaidOn || undefined);
     setManualOpen(false);
   };
 
@@ -366,6 +374,9 @@ export function PayrollScreen({
   // Check is the default — it's how these crews get paid most of the time.
   const [method, setMethod] = useState<PayMethod>(defaultPayMethod);
   const [checkNumber, setCheckNumber] = useState('');
+  // When the money actually went out — a check marked late keeps its real date.
+  const [paidOn, setPaidOn] = useState('');
+  const [manualPaidOn, setManualPaidOn] = useState('');
   const [bonus, setBonus] = useState('');
   // Typed amount when the computed pay is $0 (salary not set, already paid…) —
   // saves going through Record payment.
@@ -483,6 +494,7 @@ export function PayrollScreen({
     setPayRow(row);
     setMethod(defaultPayMethod);
     setCheckNumber('');
+    setPaidOn(todayStr());
     setBonus('');
     setPayAmount('');
     setLoanDeduct('');
@@ -511,6 +523,7 @@ export function PayrollScreen({
       undefined,
       // Saved with the check (linked to it) — the payment stays at full gross.
       { loan: deduct, deduct: advanceAmt, deductReason: advanceReason || t.deductReasonDefault, add: addAmt, addReason, methodNote: loanNoteFor(method, checkNumber) },
+      paidOn || undefined,
     ));
     setPayRow(null);
   };
@@ -739,6 +752,42 @@ export function PayrollScreen({
            businesses or roles locked to their home branch. */}
         {locationSwitcher ? <div>{locationSwitcher}</div> : null}
 
+        {/* Unpaid closed periods — full-width banner; click → dialog listing them. */}
+        {canManage && unpaidPeriods?.length ? (
+          <button type="button" onClick={() => setUnpaidOpen(true)}
+            className="w-full flex items-center gap-2 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-left hover:bg-warning/15">
+            <AlertTriangle size={16} className="text-warning shrink-0" />
+            <span className="flex-1 text-sm font-semibold text-warning">
+              {(unpaidPeriods.length === 1 ? t.unpaidSummaryOne : t.unpaidSummaryMany).replace('{{count}}', String(unpaidPeriods.length))}
+            </span>
+            <span className="text-sm font-bold text-primary">{t.unpaidReview}</span>
+          </button>
+        ) : null}
+        {unpaidOpen && unpaidPeriods?.length ? (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={() => setUnpaidOpen(false)}>
+            <div className="bg-card rounded-2xl w-full max-w-md max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+              <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
+                <p className="text-lg font-bold text-ink">
+                  {(unpaidPeriods.length === 1 ? t.unpaidSummaryOne : t.unpaidSummaryMany).replace('{{count}}', String(unpaidPeriods.length))}
+                </p>
+                <button type="button" onClick={() => setUnpaidOpen(false)} className="p-1 rounded-lg hover:bg-border-soft"><X size={18} className="text-faint" /></button>
+              </div>
+              {unpaidPeriods.map(u => (
+                <button key={u.offset} type="button" onClick={() => { setUnpaidOpen(false); onPickPeriod?.(u.offset); }}
+                  className="w-full flex items-center gap-3 px-5 py-3 text-left border-t border-border-soft hover:bg-surface">
+                  <span className="flex-1 min-w-0">
+                    <span className="block truncate text-sm font-semibold text-ink">{u.label}</span>
+                    <span className="block truncate text-xs text-muted">
+                      {(u.count === 1 ? t.unpaidBannerOne : t.unpaidBannerMany).replace('{{period}}: ', '').replace('{{count}}', String(u.count))}
+                    </span>
+                  </span>
+                  <span className="text-xs font-bold text-primary">{t.unpaidReview}</span>
+                  <ChevronRight size={14} className="text-faint" />
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {/* Period navigator */}
         <div className="flex items-center justify-between bg-card rounded-2xl border border-border-soft shadow-sm px-2 py-2">
           <Tooltip label={t.prevPeriod}>
@@ -1007,6 +1056,10 @@ export function PayrollScreen({
                   </button>
                 );
               })}
+            </div>
+
+            <div className="mb-4 max-w-xs">
+              <DatePicker label={t.paidOnLabel} value={manualPaidOn} onChange={v => setManualPaidOn(v || todayStr())} max={todayStr()} />
             </div>
 
             <div className={`grid gap-3 mb-4 ${manualMethod === 'check' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
@@ -1404,6 +1457,10 @@ export function PayrollScreen({
                   </button>
                 );
               })}
+            </div>
+
+            <div className="mb-4 max-w-xs">
+              <DatePicker label={t.paidOnLabel} value={paidOn} onChange={v => setPaidOn(v || todayStr())} max={todayStr()} />
             </div>
 
             <div className="grid sm:grid-cols-2 gap-3 mb-4">

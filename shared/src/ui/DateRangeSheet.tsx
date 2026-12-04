@@ -163,8 +163,25 @@ export function DateRangeSheet({
         ) : null}
 
         <View className="gap-3">
-          <DatePicker label={fromLabel} value={from ?? ''} onChange={v => onChange({ from: v || null, to })} />
-          <DatePicker label={toLabel} value={to ?? ''} onChange={v => onChange({ from, to: v || null })} />
+          {([[fromLabel, from, (v: string) => onChange({ from: v || null, to })], [toLabel, to, (v: string) => onChange({ from, to: v || null })]] as const).map(([lbl, val, set]) => {
+            // Flag a year other than this one — a preset (e.g. Last year) leaves
+            // the calendar on that year, so a custom day is easily picked there.
+            const yr = val ? val.slice(0, 4) : '';
+            const otherYear = !!yr && yr !== String(new Date().getFullYear());
+            return (
+              <View key={lbl}>
+                <View className="flex-row items-center gap-2 mb-1.5">
+                  <Text className="text-sm font-medium text-ink">{lbl}</Text>
+                  {otherYear ? (
+                    <View className="rounded-full px-2 py-0.5" style={{ backgroundColor: `${c.warning}26` }}>
+                      <Text className="text-[11px] font-bold" style={{ color: c.warning }}>{yr}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <DatePicker value={val ?? ''} onChange={set} />
+              </View>
+            );
+          })}
         </View>
 
         {/* Primary action — applying is just closing (filtering is live). */}

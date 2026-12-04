@@ -91,6 +91,8 @@ export function ImportClientsModal({
   const branchByName = new Map<string, string>();
   for (const l of locations ?? []) branchByName.set(l.name.trim().toLowerCase(), l.id);
   const branchLabel = locale === 'en' ? 'Branch' : 'Sucursal';
+  // Strings without a dictionary key yet (Spanish, English).
+  const L = (es: string, en: string) => (locale === 'en' ? en : es);
 
   // Only queue the Google-Contacts mirror if sync is actually connected
   // for this business — otherwise the user sees "Agregando a Google
@@ -318,12 +320,24 @@ export function ImportClientsModal({
           const { data: have } = await supabase
             .from('client_contacts').select('id, name, email').eq('client_id', id);
           const plan = mergeContacts((have ?? []) as ContactLite[], b.contacts ?? [], strategy as 'merge' | 'replace');
-          if (strategy === 'replace' && (have ?? []).length) {
-            await supabase.from('client_contacts').delete().eq('client_id', id);
-          }
+          // Add the file's contacts FIRST, then drop the old ones — so a failed
+          // insert can't leave the client with no contacts (or the stale ones)
+          // while the import reports success.
+          let insertErr: { message?: string } | null = null;
           if (plan.toInsert.length) {
-            await supabase.from('client_contacts')
-              .insert(plan.toInsert.map(ct => ({ business_id: businessId, client_id: id, ...ct })));
+            ({ error: insertErr } = await supabase.from('client_contacts')
+              .insert(plan.toInsert.map(ct => ({ business_id: businessId, client_id: id, ...ct }))));
+          }
+          const oldIds = ((have ?? []) as { id: string }[]).map(r => r.id);
+          const delRes = !insertErr && strategy === 'replace' && oldIds.length
+            ? await supabase.from('client_contacts').delete().in('id', oldIds)
+            : null;
+          const err = insertErr ?? delRes?.error;
+          if (err) {
+            failedRows.push({
+              label: [b.entry.first_name, b.entry.last_name].filter(Boolean).join(' ') || String(b.entry.company ?? '—'),
+              reason: `${locale === 'en' ? 'Contacts not updated' : 'Contactos no actualizados'}: ${err.message ?? ''}`,
+            });
           }
         }
         mergedCount++;
@@ -521,9 +535,9 @@ export function ImportClientsModal({
 
   // Behavior notes for non-obvious columns, shown under the mapping select.
   const FIELD_HINTS: Record<string, string> = {
-    first_name: 'Cada fila necesita nombre, apellido o empresa.',
-    created_at: 'Vacío = fecha/hora actual.',
-    updated_at: 'Vacío = fecha/hora actual.',
+    first_name: L('Cada fila necesita nombre, apellido o empresa.', 'Every row needs a first name, last name or company.'),
+    created_at: L('Vacío = fecha/hora actual.', 'Blank = current date/time.'),
+    updated_at: L('Vacío = fecha/hora actual.', 'Blank = current date/time.'),
   };
 
   const allImportFields = [
@@ -631,7 +645,7 @@ export function ImportClientsModal({
 
       const headers = parsed.meta.fields ?? [];
       if (headers.length === 0 || parsed.data.length === 0) {
-        setError('No se encontraron filas. Verifica que el CSV tenga encabezados.');
+        setError(L('No se encontraron filas. Verifica que el CSV tenga encabezados.', 'No rows found. Check that the CSV has a header row.'));
         setParsing(false);
         return;
       }
@@ -643,7 +657,7 @@ export function ImportClientsModal({
       setStep('map');
     } catch (err) {
       console.error('Import pickFile error:', err);
-      setError('Error leyendo el archivo. Verifica que sea un CSV válido.');
+      setError(L('Error leyendo el archivo. Verifica que sea un CSV válido.', "Couldn't read the file. Check that it's a valid CSV."));
       setParsing(false);
     }
   };
@@ -693,7 +707,7 @@ export function ImportClientsModal({
       if (!entry.first_name && !entry.last_name && !entry.company) {
         failedRows.push({
           label: rowLabel(entry, row, csvLine),
-          reason: 'Sin nombre, apellido o empresa',
+          reason: L('Sin nombre, apellido o empresa', 'No first name, last name or company'),
         });
         return;
       }
@@ -771,7 +785,7 @@ export function ImportClientsModal({
             {parsing ? (
               <>
                 <ActivityIndicator color={c.primary} />
-                <Text className="text-sm text-muted mt-2">Leyendo archivo…</Text>
+                <Text className="text-sm text-muted mt-2">{L('Leyendo archivo…', 'Reading file…')}</Text>
               </>
             ) : (
               <>
@@ -841,23 +855,21 @@ export function ImportClientsModal({
                 {filename}
               </Text>
               <Text className="text-xs text-muted mt-0.5">
-                {rows.length} fila{rows.length !== 1 ? 's' : ''} · {matchedCount}{' '}
-                de {allImportFields.length} columna
-                {allImportFields.length !== 1 ? 's' : ''} mapeada
-                {matchedCount !== 1 ? 's' : ''}
+                {L(`${rows.length} fila${rows.length !== 1 ? 's' : ''} · ${matchedCount} de ${allImportFields.length} columna${allImportFields.length !== 1 ? 's' : ''} mapeada${matchedCount !== 1 ? 's' : ''}`,
+                  `${rows.length} row${rows.length !== 1 ? 's' : ''} · ${matchedCount} of ${allImportFields.length} column${allImportFields.length !== 1 ? 's' : ''} mapped`)}
               </Text>
             </View>
           </View>
 
           <Text className="text-xs text-muted leading-5">
-            Asigna cada campo de cliente a una columna del CSV. Los campos no
-            mapeados se omiten en la importación.
+            {L('Asigna cada campo de cliente a una columna del CSV. Los campos no mapeados se omiten en la importación.',
+              "Match each client field to a column from your CSV. Fields left unmatched aren't imported.")}
           </Text>
 
           <View className="gap-3">
             {allImportFields.map(f => {
               const options = [
-                { value: SKIP, label: '— Omitir —' },
+                { value: SKIP, label: L('— Omitir —', '— Skip —') },
                 ...csvHeaders.map(h => ({ value: h, label: h })),
               ];
               return (
@@ -887,14 +899,14 @@ export function ImportClientsModal({
               onPress={close}
               className="px-3 py-2 rounded-lg active:bg-border-soft"
             >
-              <Text className="text-sm font-semibold text-ink">Cancelar</Text>
+              <Text className="text-sm font-semibold text-ink">{tc.buttons.cancel}</Text>
             </Pressable>
             <Pressable
               onPress={() => setStep('preview')}
               disabled={matchedCount === 0}
               className={`px-4 py-2 rounded-lg ${matchedCount === 0 ? 'bg-primary/40' : 'bg-primary active:opacity-80'}`}
             >
-              <Text className="text-sm font-semibold text-white">Continuar</Text>
+              <Text className="text-sm font-semibold text-white">{tc.buttons.continue}</Text>
             </Pressable>
           </View>
         </View>
@@ -909,9 +921,8 @@ export function ImportClientsModal({
                 {filename}
               </Text>
               <Text className="text-xs text-muted mt-0.5">
-                {rows.length} fila{rows.length !== 1 ? 's' : ''} · {matchedCount}{' '}
-                columna{matchedCount !== 1 ? 's' : ''} mapeada
-                {matchedCount !== 1 ? 's' : ''}
+                {L(`${rows.length} fila${rows.length !== 1 ? 's' : ''} · ${matchedCount} columna${matchedCount !== 1 ? 's' : ''} mapeada${matchedCount !== 1 ? 's' : ''}`,
+                  `${rows.length} row${rows.length !== 1 ? 's' : ''} · ${matchedCount} column${matchedCount !== 1 ? 's' : ''} mapped`)}
               </Text>
             </View>
           </View>
@@ -921,7 +932,7 @@ export function ImportClientsModal({
               web preview shows. */}
           <View>
             <Text className="text-xs font-semibold text-faint uppercase mb-2">
-              Vista previa · primeras {Math.min(5, rows.length)} de {rows.length}
+              {L(`Vista previa · primeras ${Math.min(5, rows.length)} de ${rows.length}`, `Preview · first ${Math.min(5, rows.length)} of ${rows.length}`)}
             </Text>
             <ScrollView
               horizontal
@@ -965,7 +976,7 @@ export function ImportClientsModal({
           </View>
 
           <Text className="text-xs text-muted leading-5">
-            Las filas sin nombre, apellido o empresa serán omitidas.
+            {L('Las filas sin nombre, apellido o empresa serán omitidas.', 'Rows without a first name, last name or company are skipped.')}
           </Text>
 
           <View className="flex-row items-center justify-between pt-2">
@@ -973,7 +984,7 @@ export function ImportClientsModal({
               onPress={close}
               className="px-3 py-2 rounded-lg active:bg-border-soft"
             >
-              <Text className="text-sm font-semibold text-ink">Cancelar</Text>
+              <Text className="text-sm font-semibold text-ink">{tc.buttons.cancel}</Text>
             </Pressable>
             <Pressable
               onPress={runImport}
@@ -981,7 +992,7 @@ export function ImportClientsModal({
               className={`px-4 py-2 rounded-lg ${importing ? 'bg-primary/40' : 'bg-primary active:opacity-80'}`}
             >
               <Text className="text-sm font-semibold text-white">
-                {importing ? `Importando…${progress ? ` ${progress.done}/${progress.total} · ${elapsedLabel}` : ''}` : `Importar ${rows.length}`}
+                {importing ? `${L('Importando…', 'Importing…')}${progress ? ` ${progress.done}/${progress.total} · ${elapsedLabel}` : ''}` : `${L('Importar', 'Import')} ${rows.length}`}
               </Text>
             </Pressable>
           </View>
@@ -993,11 +1004,11 @@ export function ImportClientsModal({
           <View className="w-16 h-16 rounded-full bg-green-500/10 items-center justify-center">
             <CheckCircle2 size={32} color={c.success} />
           </View>
-          <Text className="text-lg font-semibold text-ink">¡Importación completa!</Text>
-          <Text className="text-xs text-faint -mt-2">Tiempo: {elapsedLabel}</Text>
+          <Text className="text-lg font-semibold text-ink">{t.importModal.doneTitle}</Text>
+          <Text className="text-xs text-faint -mt-2">{L('Tiempo', 'Time')}: {elapsedLabel}</Text>
           <View className="bg-surface rounded-xl px-6 py-4 w-full">
             <View className="flex-row justify-between items-center mb-1">
-              <Text className="text-sm text-muted">Importados</Text>
+              <Text className="text-sm text-muted">{L('Importados', 'Imported')}</Text>
               <Text className="text-base font-bold text-green-600">{result.success}</Text>
             </View>
             {/* Updating an existing client is not an insert, so `success` stays
@@ -1005,19 +1016,19 @@ export function ImportClientsModal({
                "nothing happened" right after it had rewritten every one. */}
             {result.merged ? (
               <View className="flex-row justify-between items-center mb-1">
-                <Text className="text-sm text-muted">Actualizados</Text>
+                <Text className="text-sm text-muted">{L('Actualizados', 'Updated')}</Text>
                 <Text className="text-base font-bold text-green-600">{result.merged}</Text>
               </View>
             ) : null}
             {result.skippedExisting ? (
               <View className="flex-row justify-between items-center mb-1">
-                <Text className="text-sm text-muted">Omitidos (ya existían)</Text>
+                <Text className="text-sm text-muted">{L('Omitidos (ya existían)', 'Skipped (already existed)')}</Text>
                 <Text className="text-base font-bold text-muted">{result.skippedExisting}</Text>
               </View>
             ) : null}
             {result.failedRows.length > 0 ? (
               <View className="flex-row justify-between items-center">
-                <Text className="text-sm text-muted">Errores</Text>
+                <Text className="text-sm text-muted">{L('Errores', 'Errors')}</Text>
                 <Text className="text-base font-bold text-red-600">{result.failedRows.length}</Text>
               </View>
             ) : null}
@@ -1033,7 +1044,7 @@ export function ImportClientsModal({
                 className="flex-row items-center justify-center gap-1 py-2"
               >
                 <Text className="text-sm font-medium text-primary">
-                  {showErrorDetails ? 'Ocultar detalles' : 'Ver detalles'}
+                  {showErrorDetails ? L('Ocultar detalles', 'Hide details') : L('Ver detalles', 'Show details')}
                 </Text>
                 <Text className="text-sm text-primary">
                   {showErrorDetails ? '▴' : '▾'}
@@ -1061,7 +1072,7 @@ export function ImportClientsModal({
                   {result.failedRows.length > 20 ? (
                     <View className="px-4 py-2.5 bg-red-100/40">
                       <Text className="text-xs text-muted text-center">
-                        + {result.failedRows.length - 20} más
+                        + {result.failedRows.length - 20} {L('más', 'more')}
                       </Text>
                     </View>
                   ) : null}
@@ -1071,7 +1082,7 @@ export function ImportClientsModal({
           ) : null}
 
           <Button onPress={close} fullWidth>
-            <Text className="text-white font-semibold">Cerrar</Text>
+            <Text className="text-white font-semibold">{L('Cerrar', 'Close')}</Text>
           </Button>
         </View>
       ) : null}

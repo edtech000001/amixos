@@ -111,7 +111,7 @@ export default function EmailPreviewHost() {
             onChange={e => setBody(e.target.value)}
             aria-label={p.message}
             rows={8}
-            className="w-full mt-3 rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary resize-y"
+            className="w-full mt-3 rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary resize-y"
           />
           {active.attachmentName ? (
             <div className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-ink">

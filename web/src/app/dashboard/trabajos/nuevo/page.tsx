@@ -504,7 +504,7 @@ function NuevoTrabajoContent() {
                   </div>
                   <div className="max-h-60 overflow-y-auto">
                     <button type="button" onClick={() => handleClientChange('')}
-                      className={`w-full text-left px-4 py-3 text-base hover:bg-surface transition-colors ${!clientId ? 'text-primary font-medium' : 'text-muted'}`}>
+                      className={`w-full text-left px-4 py-3 text-base border-b border-border-soft hover:bg-surface transition-colors ${!clientId ? 'text-primary font-medium' : 'text-muted'}`}>
                       {t.clientNone}
                     </button>
                     {(pickerResults ?? filteredClients).map(c => {
@@ -512,7 +512,7 @@ function NuevoTrabajoContent() {
                       const { top, sub } = clientPickerDisplay(c);
                       return (
                         <button type="button" key={c.id} onClick={() => { ensureClientInList(c); handleClientChange(c.id, c); }}
-                          className={`w-full text-left px-4 py-3 hover:bg-surface transition-colors ${clientId === c.id ? 'bg-primary/5' : ''}`}>
+                          className={`w-full text-left px-4 py-3 border-b border-border-soft last:border-b-0 hover:bg-surface transition-colors ${clientId === c.id ? 'bg-primary/5' : ''}`}>
                           <span className={`block text-base truncate ${clientId === c.id ? 'text-primary font-medium' : 'text-ink'}`}>
                             {top}
                             {sub && <span className="text-faint ml-1 text-sm">· {sub}</span>}

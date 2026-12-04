@@ -631,7 +631,7 @@ export default function TrabajoDetailPage({ params }: { params: { id: string } }
       await supabase.from('jobs').update({ share_token: token }).eq('id', id);
       setJob(prev => prev ? { ...prev, share_token: token } : prev);
     }
-    const url = `${window.location.origin}/propuesta/${token}`;
+    const url = `${window.location.origin}/${locale === 'en' ? 'proposal' : 'propuesta'}/${token}`;
     await navigator.clipboard.writeText(url);
     setShareCopied(true);
     setTimeout(() => setShareCopied(false), 2000);
@@ -804,7 +804,7 @@ export default function TrabajoDetailPage({ params }: { params: { id: string } }
       await supabase.from('jobs').update({ share_token: token }).eq('id', id);
       setJob(prev => prev ? { ...prev, share_token: token } : prev);
     }
-    const url = `${window.location.origin}/propuesta/${token}`;
+    const url = `${window.location.origin}/${locale === 'en' ? 'proposal' : 'propuesta'}/${token}`;
     const proposalTpl = customEmail('proposal', business ? await fetchEmailTemplates(supabase, business.id) : {});
     const { subject, body } = renderInvoiceEmail({
       // Custom wording from Ajustes → Correos (blank = the defaults).
@@ -860,7 +860,7 @@ export default function TrabajoDetailPage({ params }: { params: { id: string } }
       await supabase.from('jobs').update({ share_token: token }).eq('id', id);
       setJob(prev => prev ? { ...prev, share_token: token } : prev);
     }
-    window.open(`/propuesta/${token}?print=1`, '_blank');
+    window.open(`/${locale === 'en' ? 'proposal' : 'propuesta'}/${token}?print=1`, '_blank');
   };
 
   // Header, status pipeline, then the detail + items cards.
