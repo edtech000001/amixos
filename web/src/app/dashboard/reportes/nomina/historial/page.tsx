@@ -47,6 +47,8 @@ export default function NominaHistorialPage() {
       payPeriod={{ frequency: business?.payroll_frequency, anchorDate: business?.payroll_anchor_date, customDays: (business as { payroll_custom_days?: number | null } | null)?.payroll_custom_days }}
       onLoadBreakdown={(h) => (business ? loadPayrollBreakdown(supabase, business.id, h) : Promise.resolve(null))}
       onJobPress={(id) => router.push(`/dashboard/trabajos/${id}`)}
+      onRefresh={() => void swr.refresh({ force: true })}
+      refreshing={swr.refreshing}
     />
   );
 }

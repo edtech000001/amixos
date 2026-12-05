@@ -33,6 +33,8 @@ export default function NominaHistorialScreen() {
       <PayrollHistoryScreen
         loading={swr.loading}
         entries={swr.data ?? []}
+        onRefresh={() => void swr.refresh({ force: true })}
+        refreshing={swr.refreshing}
         // Native pop back to Payroll (both live in the Más stack); a deep
         // link with nothing beneath opens Payroll instead.
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/dashboard/mas/nomina' as never))}

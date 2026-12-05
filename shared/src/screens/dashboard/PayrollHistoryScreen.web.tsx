@@ -6,7 +6,7 @@
 // landing spot for future features (filters, export, per-worker view…).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Search, X, Check, Trash2, Calendar, Wrench, Truck, Clock, ChevronDown } from 'lucide-react';
+import { ChevronLeft, Search, X, Check, Trash2, Calendar, Wrench, Truck, Clock, ChevronDown, RefreshCw } from 'lucide-react';
 import { useLang } from '../../i18n';
 import { SkeletonList, SkeletonCard } from '../../ui/Skeleton';
 import { FilteredEmpty } from '../../ui/FilteredEmpty';
@@ -56,6 +56,9 @@ export interface PayrollHistoryScreenProps {
   onLoadBreakdown?: (entry: PayrollHistoryEntry) => Promise<PayrollBreakdown | null>;
   /** Opens a job from the breakdown's job list. */
   onJobPress?: (jobId: string) => void;
+  /** Re-reads the records in place — Compare keeps its picked workers (it stays mounted). */
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }
 
 // Built once: constructing an Intl.NumberFormat per row froze big histories.
@@ -64,7 +67,7 @@ function fmt(n: number) {
   return USD.format(n);
 }
 
-export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries, payPeriod, onLoadBreakdown, onJobPress }: PayrollHistoryScreenProps) {
+export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries, payPeriod, onLoadBreakdown, onJobPress, onRefresh, refreshing }: PayrollHistoryScreenProps) {
   const { t: full } = useLang();
   const t = full.dashboard.reports.payroll;
   const dateLocale = full.dashboard.dateLocale;
@@ -327,6 +330,14 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
           </button>
         </Tooltip>
         <h1 className="text-xl font-bold text-ink flex-1">{t.historyTitle}</h1>
+        {onRefresh && !loading ? (
+          <Tooltip tip="refresh">
+            <button type="button" onClick={onRefresh} disabled={refreshing} aria-label={full.common.tips.refresh}
+              className="p-2 rounded-xl border border-border bg-card shadow-sm text-muted hover:bg-surface disabled:opacity-60">
+              <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
+            </button>
+          </Tooltip>
+        ) : null}
         {loading ? null : (
           <button type="button" onClick={() => { exitSelect(); setCompare(v => !v); }} aria-pressed={compare}
             className={`px-3.5 py-2 rounded-2xl border text-sm font-semibold shadow-sm transition-colors ${compare ? 'bg-primary/10 border-primary text-primary' : 'bg-card border-border text-muted hover:bg-surface'}`}>

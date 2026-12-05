@@ -5,8 +5,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { SkeletonList, SkeletonCard } from '../../ui/Skeleton';
-import { View, Text, Pressable, ScrollView, TextInput, Alert, Modal as RNModal, useWindowDimensions } from 'react-native';
-import { ChevronLeft, Search, Check, Trash2, Calendar, X, Wrench, Truck, Clock } from 'lucide-react-native';
+import { View, Text, Pressable, ScrollView, TextInput, Alert, Modal as RNModal, useWindowDimensions, ActivityIndicator } from 'react-native';
+import { ChevronLeft, Search, Check, Trash2, Calendar, X, Wrench, Truck, Clock, RefreshCw } from 'lucide-react-native';
 import { useLang } from '../../i18n';
 import { useThemeColors } from '../../theme';
 import { usePersistedSearch } from '../../lib/usePersistedSearch';
@@ -57,6 +57,9 @@ export interface PayrollHistoryScreenProps {
   onLoadBreakdown?: (entry: PayrollHistoryEntry) => Promise<PayrollBreakdown | null>;
   /** Opens a job from the breakdown's job list. */
   onJobPress?: (jobId: string) => void;
+  /** Re-reads the records in place — Compare keeps its picked workers (it stays mounted). */
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }
 
 // Built once: constructing an Intl.NumberFormat per row froze big histories.
@@ -65,7 +68,7 @@ function fmt(n: number) {
   return USD.format(n);
 }
 
-export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries, payPeriod, onLoadBreakdown, onJobPress }: PayrollHistoryScreenProps) {
+export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries, payPeriod, onLoadBreakdown, onJobPress, onRefresh, refreshing }: PayrollHistoryScreenProps) {
   const sheetSides = useSheetSides();
   const [compare, setCompare] = useState(false);
   // Stable array (an inline filter recomputed every Compare aggregate per render).
@@ -475,6 +478,12 @@ export function PayrollHistoryScreen({ loading, entries, onBack, onDeleteEntries
           <ChevronLeft size={22} color={c.ink} />
         </Pressable>
         <Text className="ml-1 flex-1 text-base font-semibold text-ink">{t.historyTitle}</Text>
+        {onRefresh && !loading ? (
+          <Pressable onPress={onRefresh} disabled={refreshing} hitSlop={8} accessibilityRole="button" accessibilityLabel={full.common.tips.refresh}
+            className="mr-2 p-2 rounded-full active:bg-border-soft">
+            {refreshing ? <ActivityIndicator size="small" color={c.muted} /> : <RefreshCw size={18} color={c.muted} />}
+          </Pressable>
+        ) : null}
         {loading ? null : (
           <Pressable onPress={() => { exitSelect(); setCompare(v => !v); }} accessibilityRole="button"
             className={`mr-3 px-3 py-1.5 rounded-full border ${compare ? 'bg-primary/10 border-primary' : 'bg-card border-border'}`}>

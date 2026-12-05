@@ -151,6 +151,7 @@ export type CommonDict = {
   tips: {
     // Generic
     edit: string;
+    refresh: string;
     delete: string;
     back: string;
     close: string;
@@ -336,6 +337,7 @@ export const common: Record<Locale, CommonDict> = {
     },
     tips: {
       edit: 'Editar',
+      refresh: 'Actualizar',
       delete: 'Eliminar',
       back: 'Volver',
       close: 'Cerrar',
@@ -514,6 +516,7 @@ export const common: Record<Locale, CommonDict> = {
     },
     tips: {
       edit: 'Edit',
+      refresh: 'Refresh',
       delete: 'Delete',
       back: 'Back',
       close: 'Close',
