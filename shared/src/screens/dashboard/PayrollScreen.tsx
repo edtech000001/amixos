@@ -98,6 +98,7 @@ export interface PayrollScreenProps {
   periodOptions?: { offset: number; label: string; group?: string }[];
   periodOffset?: number;
   onPickPeriod?: (offset: number) => void;
+  onLoadOlderPeriods?: () => void;
   rows: PayrollScreenRow[];
   /** Pay components (overtime / driver pay); onConfigChange persists it. */
   config: PayrollConfig;
@@ -171,6 +172,7 @@ export function PayrollScreen({
   periodOptions,
   periodOffset,
   onPickPeriod,
+  onLoadOlderPeriods,
   rows,
   config,
   onConfigChange,
@@ -836,6 +838,12 @@ export function PayrollScreen({
                     </View>
                   </View>
                 ))}
+                {onLoadOlderPeriods ? (
+                  <Pressable onPress={onLoadOlderPeriods} accessibilityRole="button"
+                    className="items-center py-3.5 rounded-2xl border border-border-soft active:bg-surface">
+                    <Text className="text-[15px] font-semibold text-primary">{t.olderPeriods}</Text>
+                  </Pressable>
+                ) : null}
               </ScrollView>
             </View>
           </View>

@@ -95,6 +95,7 @@ export interface PayrollScreenProps {
   periodOptions?: { offset: number; label: string; group?: string }[];
   periodOffset?: number;
   onPickPeriod?: (offset: number) => void;
+  onLoadOlderPeriods?: () => void;
   rows: PayrollScreenRow[];
   /** Pay components (overtime / driver pay). Rendered under the frequency
    *  settings for managers; onConfigChange persists the whole object. */
@@ -166,6 +167,7 @@ export function PayrollScreen({
   periodOptions,
   periodOffset,
   onPickPeriod,
+  onLoadOlderPeriods,
   rows,
   config,
   onConfigChange,
@@ -825,6 +827,12 @@ export function PayrollScreen({
                       })}
                     </div>
                   ))}
+                  {onLoadOlderPeriods ? (
+                    <button type="button" onClick={onLoadOlderPeriods}
+                      className="w-full mt-1 px-3 py-2 rounded-xl text-sm font-semibold text-primary hover:bg-surface">
+                      {t.olderPeriods}
+                    </button>
+                  ) : null}
                 </div>
               </>
             ) : null}

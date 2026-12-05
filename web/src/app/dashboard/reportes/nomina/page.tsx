@@ -136,17 +136,18 @@ export default function NominaPage() {
   };
   const periodLabel = useMemo(() => labelFor(period), [frequency, anchorDate, period, dateLocale]); // eslint-disable-line react-hooks/exhaustive-deps
   // Period picker: the current period back ~13 months (jump instead of tapping ‹ repeatedly).
+  // The picker lists back to Jan 1 of (this year − pickerYears); "Show older periods" adds a year — no fixed limit.
+  const [pickerYears, setPickerYears] = useState(2);
   const periodOptions = useMemo(() => {
-    const stop = new Date();
-    stop.setMonth(stop.getMonth() - 13);
+    const stop = new Date(new Date().getFullYear() - pickerYears, 0, 1);
     const out: { offset: number; label: string; group: string }[] = [];
-    for (let o = 0; o > -400; o--) {
+    for (let o = 0; o > -5000; o--) { // cap = runaway guard only
       const p = getPayrollPeriod(frequency, new Date(), o, parsePayrollAnchor(anchorDate), customDays);
       if (p.end < stop) break;
       out.push({ offset: o, label: labelFor(p), group: p.end.toLocaleDateString(dateLocale, { month: 'long', year: 'numeric' }) });
     }
     return out;
-  }, [frequency, anchorDate, customDays, dateLocale]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [frequency, anchorDate, customDays, dateLocale, pickerYears]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Job custom-field keys the active pay formula reads — the inputs RPC only
   // collects raw values for these; a formula edit that references NEW keys
@@ -560,6 +561,7 @@ export default function NominaPage() {
       periodOptions={periodOptions}
       periodOffset={offset}
       onPickPeriod={setOffset}
+      onLoadOlderPeriods={() => setPickerYears(y => y + 1)}
         unpaidPeriods={unpaid.map(u => ({ offset: u.offset, count: u.workers.length, label: labelFor(getPayrollPeriod(frequency, new Date(), u.offset, parsePayrollAnchor(anchorDate), customDays)) }))}
       rows={rows}
       locationSwitcher={<LocationSwitcher />}
