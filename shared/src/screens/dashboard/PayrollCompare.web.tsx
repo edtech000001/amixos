@@ -103,31 +103,31 @@ export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) 
           ))}
         </div>
         {mode !== 'year' ? (
-          <div className="flex items-center gap-3 bg-card rounded-2xl border border-border-soft shadow-sm px-3 py-2">
-            <button type="button" onClick={() => setYear(y => y - 1)} aria-label={String(year - 1)} className="p-1 rounded-lg hover:bg-surface text-muted">
-              <ChevronLeft size={18} />
-            </button>
-            {multi ? (
-              <div>
-                <p className="text-xs text-faint">{t.yearTotal} {year}</p>
-                <div className="flex flex-wrap gap-x-4">
-                  {series.map((s, i) => (
-                    <p key={s.id ?? i} className="text-sm text-ink"><span className="font-semibold">{s.name}</span> <span className="tabular-nums">{fmtExact(yearTotal(i, year))}</span></p>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div>
-                <p className="text-xs text-faint">{t.yearTotal} {year}</p>
-                <p className="text-lg font-bold text-primary tabular-nums">{fmt(yearCur)}</p>
-                <p className="text-xs text-muted">{delta(yearCur, yearPrev)} {t.vsPrevYear} ({fmt(yearPrev)})</p>
-              </div>
-            )}
-            <button type="button" onClick={() => setYear(y => Math.min(thisYear, y + 1))} disabled={year >= thisYear} aria-label={String(year + 1)}
-              className="p-1 rounded-lg hover:bg-surface text-muted disabled:opacity-30">
-              <ChevronRight size={18} />
-            </button>
-          </div>
+          <>
+            {/* Year stepper — same height as the mode tabs. */}
+            <div className="inline-flex items-center rounded-xl border border-border bg-card p-0.5">
+              <button type="button" onClick={() => setYear(y => y - 1)} aria-label={String(year - 1)} className="p-1.5 rounded-lg hover:bg-surface text-muted">
+                <ChevronLeft size={16} />
+              </button>
+              <span className="px-2 text-sm font-semibold text-ink tabular-nums">{year}</span>
+              <button type="button" onClick={() => setYear(y => Math.min(thisYear, y + 1))} disabled={year >= thisYear} aria-label={String(year + 1)}
+                className="p-1.5 rounded-lg hover:bg-surface text-muted disabled:opacity-30">
+                <ChevronRight size={16} />
+              </button>
+            </div>
+            {/* Year total — one line, pushed right. */}
+            <div className="ml-auto flex items-baseline gap-x-3 gap-y-1 flex-wrap justify-end text-right">
+              <span className="text-xs text-faint">{t.yearTotal} {year}</span>
+              {multi ? series.map((s, i) => (
+                <span key={s.id ?? i} className="text-sm text-ink"><span className="font-semibold">{s.name}</span> <span className="tabular-nums">{fmtExact(yearTotal(i, year))}</span></span>
+              )) : (
+                <>
+                  <span className="text-lg font-bold text-primary tabular-nums">{fmt(yearCur)}</span>
+                  <span className="text-xs text-muted">{delta(yearCur, yearPrev)} {t.vsPrevYear} ({fmt(yearPrev)})</span>
+                </>
+              )}
+            </div>
+          </>
         ) : null}
       </div>
 
