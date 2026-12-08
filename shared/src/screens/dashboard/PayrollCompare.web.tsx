@@ -138,7 +138,7 @@ export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) 
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-faint border-b border-border-soft">
-                <th className="px-4 py-2.5 font-semibold">{rowHead}</th>
+                <th className="px-4 py-2.5 font-semibold sticky left-0 z-[1] bg-card">{rowHead}</th>
                 {series.map((s, i) => <th key={s.id ?? i} className="px-4 py-2.5 font-semibold text-right whitespace-nowrap">{s.name}</th>)}
                 <th className="px-4 py-2.5 font-semibold text-right">{t.difference}</th>
               </tr>
@@ -149,11 +149,21 @@ export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) 
                 const off = amountsDiffer(amounts);
                 return (
                   <tr key={r.key} className={`border-b border-border-soft last:border-0 ${off ? 'bg-amber-500/10' : ''}`}>
-                    <td className="px-4 py-2.5 min-w-[150px]">
+                    {/* Pinned while the worker columns scroll; the tint is a gradient layer so the opaque cell keeps it. */}
+                    <td className="px-4 py-2.5 min-w-[150px] sticky left-0 z-[1] bg-card"
+                      style={off ? { backgroundImage: 'linear-gradient(rgba(245,158,11,0.1), rgba(245,158,11,0.1))' } : undefined}>
                       <p className="font-semibold text-ink capitalize">{r.label}</p>
                       {off ? <p className="text-[11px] font-semibold text-amber-600">{t.mismatch}</p> : null}
                     </td>
-                    {amounts.map((a, i) => <td key={i} className="px-4 py-2.5 text-right font-bold text-ink tabular-nums whitespace-nowrap">{fmtExact(a)}</td>)}
+                    {amounts.map((a, i) => {
+                      const d = delta(a, value(i, prevKey(r.key)).gross);
+                      return (
+                        <td key={i} className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          <p className="font-bold text-ink">{fmtExact(a)}</p>
+                          {d !== '—' ? <p className="text-[11px] text-faint">{d}</p> : null}
+                        </td>
+                      );
+                    })}
                     <td className={`px-4 py-2.5 text-right font-semibold tabular-nums whitespace-nowrap ${off ? 'text-amber-600' : 'text-faint'}`}>
                       {off ? fmtExact(Math.max(...amounts) - Math.min(...amounts)) : '—'}
                     </td>
@@ -162,6 +172,7 @@ export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) 
               })}
             </tbody>
           </table>
+          <p className="text-[11px] text-faint px-4 py-2 border-t border-border-soft sticky left-0">▲▼ {mode === 'period' ? t.vsPrevPeriod : mode === 'year' ? t.vsPrevYear : t.vsPrevMonth} · {t.difference}: {t.diffHint}</p>
         </div>
       ) : (
         <div className="bg-card rounded-2xl border border-border-soft shadow-sm overflow-x-auto">

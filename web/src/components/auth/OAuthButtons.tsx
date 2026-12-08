@@ -27,18 +27,20 @@ export function OAuthButtons({ mode = 'login' }: OAuthButtonsProps) {
 
   const label = mode === 'login' ? t.auth.oauth.continueWith : t.auth.oauth.registerWith;
 
+  // Side by side at every width — the "or continue with" divider gives the context, so the buttons just name the provider.
   return (
-    <div className="flex flex-col gap-3">
+    <div className="grid grid-cols-2 gap-3">
       {/* Google */}
       <Button
         variant="secondary"
         fullWidth
         loading={loading === 'google'}
         onClick={() => signInWith('google')}
-        className="flex items-center gap-3"
+        aria-label={`${label} Google`}
+        className="flex items-center justify-center gap-2"
       >
         <GoogleIcon />
-        {label} Google
+        Google
       </Button>
 
       {/* Apple */}
@@ -47,10 +49,11 @@ export function OAuthButtons({ mode = 'login' }: OAuthButtonsProps) {
         fullWidth
         loading={loading === 'apple'}
         onClick={() => signInWith('apple')}
-        className="flex items-center gap-3"
+        aria-label={`${label} Apple`}
+        className="flex items-center justify-center gap-2"
       >
         <AppleIcon />
-        {label} Apple
+        Apple
       </Button>
     </div>
   );

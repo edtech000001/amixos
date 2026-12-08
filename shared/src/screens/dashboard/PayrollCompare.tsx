@@ -23,6 +23,9 @@ const delta = (cur: number, prev: number) => {
   const p = pctChange(cur, prev);
   return p === null ? '—' : `${p >= 0 ? '▲' : '▼'} ${Math.abs(p).toFixed(0)}%`;
 };
+// Multi-worker table: fixed heights so the pinned label column lines up with the scrolled one.
+const HEAD_H = 40;
+const ROW_H = 58;
 const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) {
@@ -100,36 +103,59 @@ export function PayrollCompare({ entries }: { entries: PayrollHistoryEntry[] }) 
         <Text className="text-sm text-faint text-center py-12">{t.empty}</Text>
       ) : multi ? (
         // Side by side: a column per worker + the gap between the highest and lowest.
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View className="bg-card rounded-2xl border border-border-soft shadow-sm overflow-hidden" style={{ minWidth: '100%' }}>
-            <View className="flex-row border-b border-border-soft px-4 py-2.5">
-              <Text className="text-xs font-semibold text-faint" style={{ width: 130 }}>{mode === 'month' ? t.monthly : mode === 'period' ? t.byPeriod : t.yearly}</Text>
-              {series.map((s, i) => (
-                <Text key={s.id ?? i} className="text-xs font-semibold text-faint text-right" style={{ width: 110 }} numberOfLines={1}>{s.name}</Text>
-              ))}
-              <Text className="text-xs font-semibold text-faint text-right" style={{ width: 100 }}>{t.difference}</Text>
-            </View>
-            {rows.map((r, ri) => {
-              const amounts = series.map((_, i) => value(i, r.key).gross);
-              const off = amountsDiffer(amounts);
-              return (
-                <View key={r.key} className={`flex-row items-center px-4 py-3 ${ri < rows.length - 1 ? 'border-b border-border-soft' : ''}`}
-                  style={off ? { backgroundColor: 'rgba(245,158,11,0.12)' } : undefined}>
-                  <View style={{ width: 130 }}>
+        // The row-label column is pinned; only the worker columns scroll sideways.
+        // Fixed row heights keep the two halves aligned.
+        <View>
+          <View className="flex-row bg-card rounded-2xl border border-border-soft shadow-sm overflow-hidden">
+            <View style={{ width: 118 }} className="border-r border-border-soft">
+              <View className="justify-center px-3 border-b border-border-soft" style={{ height: HEAD_H }}>
+                <Text className="text-xs font-semibold text-faint" numberOfLines={1}>{mode === 'month' ? t.monthly : mode === 'period' ? t.byPeriod : t.yearly}</Text>
+              </View>
+              {rows.map((r, ri) => {
+                const off = amountsDiffer(series.map((_, i) => value(i, r.key).gross));
+                return (
+                  <View key={r.key} className={`justify-center px-3 ${ri < rows.length - 1 ? 'border-b border-border-soft' : ''}`}
+                    style={[{ height: ROW_H }, off ? { backgroundColor: 'rgba(245,158,11,0.12)' } : null]}>
                     <Text className="text-sm font-semibold text-ink capitalize" numberOfLines={1}>{r.label}</Text>
                     {off ? <Text className="text-[11px] font-semibold text-amber-600">{t.mismatch}</Text> : null}
                   </View>
-                  {amounts.map((a, i) => (
-                    <Text key={i} className="text-sm font-bold text-ink text-right tabular-nums" style={{ width: 110 }}>{fmtExact(a)}</Text>
+                );
+              })}
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }}>
+              <View>
+                <View className="flex-row items-center pr-4 border-b border-border-soft" style={{ height: HEAD_H }}>
+                  {series.map((s, i) => (
+                    <Text key={s.id ?? i} className="text-xs font-semibold text-faint text-right" style={{ width: 110 }} numberOfLines={1}>{s.name}</Text>
                   ))}
-                  <Text className={`text-sm font-semibold text-right tabular-nums ${off ? 'text-amber-600' : 'text-faint'}`} style={{ width: 100 }}>
-                    {off ? fmtExact(Math.max(...amounts) - Math.min(...amounts)) : '—'}
-                  </Text>
+                  <Text className="text-xs font-semibold text-faint text-right" style={{ width: 100 }}>{t.difference}</Text>
                 </View>
-              );
-            })}
+                {rows.map((r, ri) => {
+                  const amounts = series.map((_, i) => value(i, r.key).gross);
+                  const off = amountsDiffer(amounts);
+                  return (
+                    <View key={r.key} className={`flex-row items-center pr-4 ${ri < rows.length - 1 ? 'border-b border-border-soft' : ''}`}
+                      style={[{ height: ROW_H }, off ? { backgroundColor: 'rgba(245,158,11,0.12)' } : null]}>
+                      {amounts.map((a, i) => {
+                        const d = delta(a, value(i, prevKey(r.key)).gross);
+                        return (
+                          <View key={i} style={{ width: 110 }}>
+                            <Text className="text-sm font-bold text-ink text-right tabular-nums">{fmtExact(a)}</Text>
+                            {d !== '—' ? <Text className="text-[11px] text-faint text-right tabular-nums">{d}</Text> : null}
+                          </View>
+                        );
+                      })}
+                      <Text className={`text-sm font-semibold text-right tabular-nums ${off ? 'text-amber-600' : 'text-faint'}`} style={{ width: 100 }}>
+                        {off ? fmtExact(Math.max(...amounts) - Math.min(...amounts)) : '—'}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </ScrollView>
           </View>
-        </ScrollView>
+          <Text className="text-[11px] text-faint mt-2 ml-1">▲▼ {mode === 'period' ? t.vsPrevPeriod : mode === 'year' ? t.vsPrevYear : t.vsPrevMonth} · {t.difference}: {t.diffHint}</Text>
+        </View>
       ) : (
         <View className="bg-card rounded-2xl border border-border-soft shadow-sm overflow-hidden">
           {rows.map((r, i) => {
