@@ -17,6 +17,8 @@ import {
   executeGetInvoice,
   executeGetJob,
   executeQueryInvoices,
+  executeGetPriceSheet,
+  executeFindSimilarJobs,
   executeQueryClients,
   executeQueryEmployees,
   executeQueryJobs,
@@ -67,6 +69,10 @@ async function executeTool(
       const draft = await buildJobUpdateDraft(ctx, input);
       return { result: JSON.stringify({ draft_prepared: true, draft }), draft };
     }
+    case 'find_similar_jobs':
+      return { result: JSON.stringify(await executeFindSimilarJobs(ctx, input)) };
+    case 'get_price_sheet':
+      return { result: JSON.stringify(await executeGetPriceSheet(ctx, input)) };
     case 'query_invoices':
       return { result: JSON.stringify(await executeQueryInvoices(ctx, input)) };
     case 'get_job':

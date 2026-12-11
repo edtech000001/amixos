@@ -481,6 +481,33 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
   {
+    name: 'get_price_sheet',
+    description: 'Lee la LISTA DE PRECIOS del negocio (Ajustes → Lista de precios): cada artículo con su tarifa por unidad (p. ej. por pie) o fija, la tarifa que aplica por estado y el precio especial del cliente. Úsala para cotizar ("¿cuánto le cobro a…?", "cotízame 1250 pies en KY") ANTES de decir que no tienes precios. Solo lectura.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        client_id: { type: 'string', description: 'cliente de query_clients — su precio especial gana sobre el del estado' },
+        states: { type: 'array', items: { type: 'string' }, description: 'códigos de 2 letras de los estados del trabajo (KY, TN…)' },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'find_similar_jobs',
+    description: 'Busca trabajos PASADOS parecidos para cotizar algo que NO está en la lista de precios: busca las palabras en el título, la descripción y las partidas, y devuelve el total, las partidas (cantidad × precio), la ciudad/estado, las horas y la fecha de cada uno. Los que tienen precio salen primero.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        terms: { type: 'array', items: { type: 'string' }, description: 'palabras clave cortas y sinónimos ("takedown", "desmonte", "6 span", "zimmatic") — coincide cualquiera' },
+        state: { type: 'string', description: 'opcional: código de 2 letras para preferir trabajos de ese estado' },
+        limit: { type: 'integer', description: 'máx 20, default 8' },
+      },
+      required: ['terms'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'query_invoices',
     description:
       'Busca facturas del negocio (solo lectura). Devuelve total_count, sum_total y sum_balance (lo que falta cobrar) sobre TODAS las que cumplen los filtros, más hasta `limit` filas. Usa status="overdue" para "¿qué facturas están vencidas?", unpaid=true para "¿quién me debe?" (enviadas o vencidas con saldo), client_search para "¿cuánto me debe Bob?".',
@@ -1035,6 +1062,91 @@ async function addDetailChanges(ctx: AssistantContext, job: Record<string, any>,
 }
 
 const UPDATE_STATUSES = ['scheduled', 'in_progress', 'completed', 'cancelled'];
+
+/** Past jobs like a new request (title / description / line items), with
+ *  their prices — the fallback when the price list has no item for it. */
+export async function executeFindSimilarJobs(ctx: AssistantContext, input: ToolInput) {
+  const limit = clamp(input.limit, 20, 8);
+  // PostgREST .or() syntax: commas/parens/wildcards in a term would break or widen the filter.
+  const terms: string[] = (Array.isArray(input.terms) ? input.terms : [])
+    .filter((t: unknown): t is string => typeof t === 'string')
+    .map((t: string) => t.replace(/[,()%*\\]/g, ' ').trim())
+    .filter((t: string) => t.length >= 2)
+    .slice(0, 8);
+  if (!terms.length) return { jobs: [], note: 'terms required' };
+  const like = (col: string) => terms.map(t => `${col}.ilike.%${t}%`).join(',');
+  const [byText, byItems] = await Promise.all([
+    ctx.db.from('jobs').select('id').eq('business_id', ctx.businessId)
+      .or(`${like('title')},${like('description')}`).order('created_at', { ascending: false }).limit(200),
+    ctx.db.from('jobs').select('id, job_items!inner(description)').eq('business_id', ctx.businessId)
+      .or(like('description'), { referencedTable: 'job_items' }).order('created_at', { ascending: false }).limit(200),
+  ]);
+  if (byText.error) throw new Error(byText.error.message);
+  if (byItems.error) throw new Error(byItems.error.message);
+  const ids = Array.from(new Set([...(byText.data ?? []), ...(byItems.data ?? [])].map((j: any) => j.id as string)));
+  if (!ids.length) return { total_matches: 0, jobs: [] };
+  const { data, error } = await ctx.db.from('jobs')
+    .select('id, title, description, status, scheduled_date, created_at, total_amount, total_hours, job_city, job_state, clients(first_name, last_name, company), job_items(description, quantity, unit_price)')
+    .in('id', ids.slice(0, 200));
+  if (error) throw new Error(error.message);
+  const st = typeof input.state === 'string' ? input.state.trim().toUpperCase() : '';
+  const rows = (data ?? []).map((j: any) => ({ j, priced: Number(j.total_amount) > 0, inState: !!st && String(j.job_state ?? '').toUpperCase() === st }))
+    .sort((a, b) => Number(b.priced) - Number(a.priced) || Number(b.inState) - Number(a.inState)
+      || String(b.j.created_at).localeCompare(String(a.j.created_at)))
+    .slice(0, limit);
+  return {
+    total_matches: ids.length,
+    jobs: rows.map(({ j }) => ({
+      title: j.title,
+      description: j.description ? String(j.description).slice(0, 300) : undefined,
+      status: j.status,
+      date: j.scheduled_date ?? String(j.created_at).slice(0, 10),
+      place: [j.job_city, j.job_state].filter(Boolean).join(', ') || undefined,
+      client: j.clients ? (j.clients.company || `${j.clients.first_name ?? ''} ${j.clients.last_name ?? ''}`.trim()) : undefined,
+      total: Number(j.total_amount) || 0,
+      hours: j.total_hours ?? undefined,
+      line_items: (j.job_items ?? []).slice(0, 15).map((it: any) => ({ description: it.description, qty: Number(it.quantity), unit_price: Number(it.unit_price) })),
+    })),
+  };
+}
+
+/** Price list for quoting. Rate precedence mirrors shared applicableRate():
+ *  client price > state price > base rate (KEEP IN SYNC with shared/src/lib/priceSheet.ts). */
+export async function executeGetPriceSheet(ctx: AssistantContext, input: ToolInput) {
+  const clientId = typeof input.client_id === 'string' && input.client_id ? input.client_id : null;
+  const states = (Array.isArray(input.states) ? input.states : [])
+    .filter((s: unknown): s is string => typeof s === 'string' && s.trim().length === 2)
+    .map((s: string) => s.trim().toUpperCase());
+  const { data, error } = await ctx.db
+    .from('price_sheet_items')
+    .select('name, category, pricing_mode, unit_label, rate, state_rates, client_rates, match_terms, is_addon, addon_inline')
+    .eq('business_id', ctx.businessId)
+    .eq('active', true)
+    .order('sort_order')
+    .limit(500); // a price list, not a growing table
+  if (error) throw new Error(error.message);
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const items = (data ?? []).map((r: any) => {
+    const client = clientId ? num(r.client_rates?.[clientId]) : null;
+    const byState: Record<string, number> = {};
+    for (const s of states) byState[s] = client ?? num(r.state_rates?.[s]) ?? Number(r.rate);
+    return {
+      name: r.name,
+      category: r.category,
+      pricing: r.pricing_mode === 'flat' ? 'flat' : 'per_unit',
+      unit: r.unit_label,
+      base_rate: Number(r.rate),
+      ...(client != null ? { client_rate: client } : {}),
+      ...(states.length ? { rate_by_state: byState } : {}),
+      also_called: r.match_terms || undefined,
+      ...(r.is_addon ? { addon: true, addon_inline: !!r.addon_inline } : {}),
+    };
+  });
+  return {
+    items,
+    how_to_price: 'per_unit: cantidad × tarifa; flat: la tarifa una vez. Un add-on per_unit SUMA a la tarifa por unidad del artículo base; un add-on flat es un cargo aparte. Usa rate_by_state del estado del trabajo (ya incluye el precio del cliente si tiene).',
+  };
+}
 
 export async function executeQueryInvoices(ctx: AssistantContext, input: ToolInput) {
   const limit = clamp(input.limit, 50, 10);
