@@ -117,8 +117,108 @@ export function LoginScreen({
   // blue. The ScrollView stays as a safety net for small devices and large
   // accessibility text, where something has to give and scrolling beats
   // clipping.
-  const { height: screenH } = useWindowDimensions();
+  const { width: screenW, height: screenH } = useWindowDimensions();
   const heroHeight = Math.max(190, Math.min(290, screenH * 0.30));
+  // Wide landscape (Duo / iPad / tablets): logo on the left, form on the right,
+  // tighter spacing — the stacked layout scrolled there.
+  const wide = screenW > screenH && screenW >= 700;
+
+  const form = (
+    <View className="w-full max-w-md mx-auto">
+      {wide ? null : <Text className="text-sm font-bold text-primary mb-3">Amixos</Text>}
+      <Text className="text-2xl font-extrabold text-ink tracking-tight mb-1">
+        {t.login.heading}
+      </Text>
+      <Text className={`text-sm text-muted ${wide ? 'mb-4' : 'mb-7'}`}>{t.login.tagline}</Text>
+
+      <View className={`flex-col ${wide ? 'gap-3' : 'gap-4'}`}>
+        <Controller
+          control={control}
+          name="email"
+          render={({ field: { value, onChange, onBlur } }) => (
+            <Input
+              label={t.register.email}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              placeholder={t.register.emailPlaceholder}
+              leftIcon={<Mail size={18} color={c.faint} />}
+              error={errors.email?.message}
+              value={value ?? ''}
+              onChangeText={onChange}
+              onBlur={onBlur}
+            />
+          )}
+        />
+        <Animated.View style={shakeStyle}>
+        <Controller
+          control={control}
+          name="password"
+          render={({ field: { value, onChange, onBlur } }) => (
+            <Input
+              label={t.register.password}
+              secureTextEntry={!showPassword}
+              autoComplete="password"
+              placeholder={t.register.passwordPlaceholder}
+              rightIcon={
+                <Pressable
+                  onPress={() => setShowPassword(v => !v)}
+                  hitSlop={8}
+                  accessibilityLabel={showPassword ? t.a11y.hidePassword : t.a11y.showPassword}
+                >
+                  {showPassword ? <EyeOff size={18} color={c.muted} /> : <Eye size={18} color={c.muted} />}
+                </Pressable>
+              }
+              leftIcon={<Lock size={18} color={c.faint} />}
+              error={errors.password?.message}
+              invalid={passwordBad}
+              value={value ?? ''}
+              onChangeText={(v) => { setPasswordBad(false); onChange(v); }}
+              onBlur={onBlur}
+            />
+          )}
+        />
+        </Animated.View>
+
+        {error ? (
+          <View className="bg-red-500/10 border border-red-100 rounded-xl px-4 py-3">
+            <Text className="text-red-600 text-sm">{error}</Text>
+          </View>
+        ) : null}
+
+        {captchaSlot}
+        <GradientButton onPress={handleSubmit(onSubmit)} loading={isSubmitting}>
+          {t.login.submit}
+        </GradientButton>
+
+        <View className="items-center mt-1">
+          <Pressable onPress={onForgotPasswordPress} hitSlop={8}>
+            <Text className="text-sm text-muted font-medium">
+              {t.login.forgotPassword}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {oauthSlot ? (
+        <View className={wide ? 'mt-4' : 'mt-8'}>
+          <View className={`flex-row items-center gap-3 ${wide ? 'mb-3' : 'mb-5'}`}>
+            <View className="flex-1 h-px bg-border" />
+            <Text className="text-xs text-faint">{t.login.dividerEmail}</Text>
+            <View className="flex-1 h-px bg-border" />
+          </View>
+          {oauthSlot}
+        </View>
+      ) : null}
+
+      <View className={`${wide ? 'mt-4 pt-4' : 'mt-8 pt-6'} border-t border-border-soft flex-row justify-center items-center`}>
+        <Text className="text-sm text-muted">{t.login.noAccount} </Text>
+        <Pressable onPress={onRegisterPress} hitSlop={8}>
+          <Text className="text-sm text-primary font-semibold">{t.login.registerHere}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
 
   return (
     <View style={{ flex: 1 }}>
@@ -141,6 +241,25 @@ export function LoginScreen({
         <Rect width="100%" height="100%" fill="url(#heroGrad)" />
       </FillSvg>
 
+      {wide ? (
+        <View style={{ flex: 1, flexDirection: 'row' }}>
+          <View className="flex-1 items-center justify-center">
+            <Logo variant="stacked" width={160} ink="white" />
+          </View>
+          <View className="bg-card" style={{ width: Math.min(520, screenW * 0.5), margin: 12, borderRadius: 28, overflow: 'hidden' }}>
+            {/* Safety net only — sized to fit; large accessibility text can still overflow. */}
+            <ScrollView
+              contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 32, paddingVertical: 20 }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              automaticallyAdjustKeyboardInsets
+              keyboardDismissMode="interactive"
+            >
+              {form}
+            </ScrollView>
+          </View>
+        </View>
+      ) : (
       <ScrollView
         style={{ flex: 1 }}
         contentContainerClassName="flex-grow"
@@ -168,102 +287,10 @@ export function LoginScreen({
             elevation: 12,
           }}
         >
-          <View className="w-full max-w-md mx-auto">
-            <Text className="text-sm font-bold text-primary mb-3">Amixos</Text>
-            <Text className="text-2xl font-extrabold text-ink tracking-tight mb-1">
-              {t.login.heading}
-            </Text>
-            <Text className="text-sm text-muted mb-7">{t.login.tagline}</Text>
-
-            <View className="flex-col gap-4">
-              <Controller
-                control={control}
-                name="email"
-                render={({ field: { value, onChange, onBlur } }) => (
-                  <Input
-                    label={t.register.email}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    autoComplete="email"
-                    placeholder={t.register.emailPlaceholder}
-                    leftIcon={<Mail size={18} color={c.faint} />}
-                    error={errors.email?.message}
-                    value={value ?? ''}
-                    onChangeText={onChange}
-                    onBlur={onBlur}
-                  />
-                )}
-              />
-              <Animated.View style={shakeStyle}>
-              <Controller
-                control={control}
-                name="password"
-                render={({ field: { value, onChange, onBlur } }) => (
-                  <Input
-                    label={t.register.password}
-                    secureTextEntry={!showPassword}
-                    autoComplete="password"
-                    placeholder={t.register.passwordPlaceholder}
-                    rightIcon={
-                      <Pressable
-                        onPress={() => setShowPassword(v => !v)}
-                        hitSlop={8}
-                        accessibilityLabel={showPassword ? t.a11y.hidePassword : t.a11y.showPassword}
-                      >
-                        {showPassword ? <EyeOff size={18} color={c.muted} /> : <Eye size={18} color={c.muted} />}
-                      </Pressable>
-                    }
-                    leftIcon={<Lock size={18} color={c.faint} />}
-                    error={errors.password?.message}
-                    invalid={passwordBad}
-                    value={value ?? ''}
-                    onChangeText={(v) => { setPasswordBad(false); onChange(v); }}
-                    onBlur={onBlur}
-                  />
-                )}
-              />
-              </Animated.View>
-
-              {error ? (
-                <View className="bg-red-500/10 border border-red-100 rounded-xl px-4 py-3">
-                  <Text className="text-red-600 text-sm">{error}</Text>
-                </View>
-              ) : null}
-
-              {captchaSlot}
-              <GradientButton onPress={handleSubmit(onSubmit)} loading={isSubmitting}>
-                {t.login.submit}
-              </GradientButton>
-
-              <View className="items-center mt-1">
-                <Pressable onPress={onForgotPasswordPress} hitSlop={8}>
-                  <Text className="text-sm text-muted font-medium">
-                    {t.login.forgotPassword}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-
-            {oauthSlot ? (
-              <View className="mt-8">
-                <View className="flex-row items-center gap-3 mb-5">
-                  <View className="flex-1 h-px bg-border" />
-                  <Text className="text-xs text-faint">{t.login.dividerEmail}</Text>
-                  <View className="flex-1 h-px bg-border" />
-                </View>
-                {oauthSlot}
-              </View>
-            ) : null}
-
-            <View className="mt-8 pt-6 border-t border-border-soft flex-row justify-center items-center">
-              <Text className="text-sm text-muted">{t.login.noAccount} </Text>
-              <Pressable onPress={onRegisterPress} hitSlop={8}>
-                <Text className="text-sm text-primary font-semibold">{t.login.registerHere}</Text>
-              </Pressable>
-            </View>
-          </View>
+          {form}
         </View>
       </ScrollView>
+      )}
     </View>
   );
 }

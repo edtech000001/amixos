@@ -1,6 +1,7 @@
 import { View, Text } from 'react-native';
 import { Sparkles } from 'lucide-react-native';
 import { useApp } from '@/lib/AppContext';
+import { useAuthStore } from '@/lib/auth/store';
 import { useLang } from '@/lib/i18n/LangProvider';
 import { useThemeColors } from '@/lib/ThemeProvider';
 import { createSupabaseClient } from '@/lib/supabase';
@@ -15,12 +16,13 @@ import { useAiConsent } from '@amixos/shared/lib/aiConsent';
  */
 export function AiConsentSection() {
   const { business } = useApp();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const { t: full } = useLang();
   const c = useThemeColors();
   const t = full.dashboard.assistant.consent;
   const consent = useAiConsent(createSupabaseClient());
 
-  if (!business || !isAssistantEnabled(business.id) || consent.granted === null) return null;
+  if (!business || !isAssistantEnabled(business.id, userId) || consent.granted === null) return null;
   return (
     <View className="bg-card rounded-2xl border border-border-soft p-5 gap-3 mt-4">
       <View className="flex-row items-center gap-3">

@@ -127,7 +127,7 @@ assistantRouter.post('/chat', authenticate, chatLimiter, async (req: AuthRequest
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({ success: false, message: 'messages required' });
   }
-  if (!isAssistantEnabled(business_id)) {
+  if (!isAssistantEnabled(business_id, req.user?.id)) {
     return res.status(403).json({ success: false, message: 'assistant_not_enabled' });
   }
   try {
@@ -157,7 +157,7 @@ assistantRouter.post('/tts', authenticate, ttsLimiter, async (req: AuthRequest, 
   if (!business_id || typeof business_id !== 'string' || typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ success: false, message: 'business_id and text required' });
   }
-  if (!isAssistantEnabled(business_id)) {
+  if (!isAssistantEnabled(business_id, req.user?.id)) {
     return res.status(403).json({ success: false, message: 'assistant_not_enabled' });
   }
   try {
@@ -188,7 +188,7 @@ assistantRouter.post('/undo', authenticate, confirmLimiter, async (req: AuthRequ
   if (!business_id || typeof business_id !== 'string' || !undo || typeof undo !== 'object') {
     return res.status(400).json({ success: false, message: 'business_id and undo required' });
   }
-  if (!isAssistantEnabled(business_id)) {
+  if (!isAssistantEnabled(business_id, req.user?.id)) {
     return res.status(403).json({ success: false, message: 'assistant_not_enabled' });
   }
   try {
@@ -203,7 +203,7 @@ assistantRouter.post('/undo', authenticate, confirmLimiter, async (req: AuthRequ
   }
 });
   }
-  if (!isAssistantEnabled(business_id)) {
+  if (!isAssistantEnabled(business_id, req.user?.id)) {
     return res.status(403).json({ success: false, message: 'assistant_not_enabled' });
   }
   try {

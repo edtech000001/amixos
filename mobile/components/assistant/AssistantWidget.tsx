@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { assistantScreenHref } from '@amixos/shared/assistant/screens';
 import { useAppHref } from '@/lib/sectionNav';
 import { useApp } from '@/lib/AppContext';
+import { useAuthStore } from '@/lib/auth/store';
 import { isAssistantEnabled } from '@amixos/shared/assistant/config';
 import { useLang } from '@/lib/i18n/LangProvider';
 import { useAssistant } from './useAssistant';
@@ -19,6 +20,7 @@ import { createSupabaseClient } from '@/lib/supabase';
 // here, not in the sheet, so the transcript survives close/reopen).
 export function AssistantWidget() {
   const { business, impersonating } = useApp();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const { t: full } = useLang();
   const [open, setOpen] = useState(false);
   // Minimized = the call keeps running as a floating pill while the user
@@ -48,7 +50,7 @@ export function AssistantWidget() {
   // flag (cold launch) and/or an event (app already running).
   const [autoStart, setAutoStart] = useState(false);
   const siriWaiting = useRef(false);
-  const ready = !!business && !impersonating && isAssistantEnabled(business.id);
+  const ready = !!business && !impersonating && isAssistantEnabled(business.id, userId);
   const startFromSiri = useCallback(() => {
     if (!ready || consent.granted === null) { siriWaiting.current = true; return; } // not loaded yet
     siriWaiting.current = false;
@@ -68,7 +70,7 @@ export function AssistantWidget() {
   // Hidden while "Ver como" is active — Ami acts with the OWNER's powers,
   // which would leak past the impersonated member's permissions. Pilot gate:
   // only enabled businesses see Ami (api enforces the same list).
-  if (!business || impersonating || !isAssistantEnabled(business.id)) return null;
+  if (!business || impersonating || !isAssistantEnabled(business.id, userId)) return null;
   // Turned off in Ajustes → Cuenta: no button at all (the toggle brings it back).
   if (consent.state === 'off' && !open) return null;
 

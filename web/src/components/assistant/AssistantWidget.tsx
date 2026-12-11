@@ -15,7 +15,7 @@ import { AiConsentModal } from './AiConsentModal';
  * rejected anyway) and until a business is loaded.
  */
 export default function AssistantWidget() {
-  const { business, impersonating } = useApp();
+  const { business, impersonating, user } = useApp();
   const [open, setOpen] = useState(false);
   // App Store 5.1.2(i), mirrored on web: explicit permission before Ami
   // shares data with third-party AI. Asked on first open; withdrawable in
@@ -24,7 +24,7 @@ export default function AssistantWidget() {
   const [askConsent, setAskConsent] = useState(false);
 
   // Pilot gate: only enabled businesses see Ami (api enforces the same list).
-  if (!business || impersonating || !isAssistantEnabled(business.id)) return null;
+  if (!business || impersonating || !isAssistantEnabled(business.id, user?.id)) return null;
   // Turned off in Ajustes → Cuenta: no button at all (the toggle brings it back).
   if (consent.state === 'off' && !open) return null;
 

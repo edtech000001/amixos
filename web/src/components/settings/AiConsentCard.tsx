@@ -13,12 +13,12 @@ import { useAiConsent } from '@amixos/shared/lib/aiConsent';
  * Only shown where Ami is available. Mobile twin: AiConsentSection.
  */
 export function AiConsentCard() {
-  const { business } = useApp();
+  const { business, user } = useApp();
   const { t: full } = useLang();
   const t = full.dashboard.assistant.consent;
   const consent = useAiConsent(createSupabaseClient());
 
-  if (!business || !isAssistantEnabled(business.id) || consent.granted === null) return null;
+  if (!business || !isAssistantEnabled(business.id, user?.id) || consent.granted === null) return null;
   return (
     <div className="bg-card rounded-2xl border border-border-soft shadow-sm p-6">
       <div className="flex items-start justify-between gap-4">
