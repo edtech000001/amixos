@@ -491,10 +491,11 @@ export function InvoiceDocument({ vm }: { vm: InvoiceViewModel }) {
     </div>
   ) : null;
   const hasTail = tailIds.length > 0 || !!estBottom;
+  // overflow 'clip' (not 'hidden'): a scroll container loses aspect-ratio's grow-to-fit, which clipped long invoices on screen
   return (
     <div
       className="text-ink inv-doc-page"
-      style={{ position: 'relative', overflow: 'hidden', background: vm.pageTint ? withAlpha(accent, 0.06) : '#fff', fontFamily: st.cssFontFamily, fontVariantNumeric: 'tabular-nums', fontSize: st.fontPx, ...(fullPage ? { display: 'flex', flexDirection: 'column', aspectRatio: '8.5 / 11' } : null) }}
+      style={{ position: 'relative', overflow: 'clip', background: vm.pageTint ? withAlpha(accent, 0.06) : '#fff', fontFamily: st.cssFontFamily, fontVariantNumeric: 'tabular-nums', fontSize: st.fontPx, ...(fullPage ? { display: 'flex', flexDirection: 'column', aspectRatio: '8.5 / 11' } : null) }}
     >
       {deco.full ? <DecoSvg spec={deco.full} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} /> : null}
       {deco.topBand ? <DecoSvg spec={deco.topBand.spec} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: deco.topBand.height }} /> : null}

@@ -374,6 +374,9 @@ export type DashboardDict = {
     emailBody: string;
     sendNoEmail: string;
     issueDateStaleTitle: string;
+    billedThroughSendTitle: string;
+    billedThroughSendMsg: string;
+    billedThroughSendAnyway: string;
     issueDateStalePast: string;
     issueDateStaleFuture: string;
     issueDateDueMoves: string;
@@ -4066,6 +4069,9 @@ export const dashboard: Record<Locale, DashboardDict> = {
       emailBody: 'Hola,\n\nAdjunto encontrarás tu factura.\nPuedes verla aquí: {{link}}\n\nGracias por tu preferencia.',
       sendNoEmail: 'Este cliente no tiene un correo guardado.',
       issueDateStaleTitle: '¿Usar la fecha de hoy?',
+      billedThroughSendTitle: 'Se facturó a través de {{company}}',
+      billedThroughSendMsg: 'Esta factura ya se le cobró al cliente en la factura {{number}} de {{company}}. Si se la mandas también, podría pagar dos veces. Manda el recordatorio desde {{company}}.',
+      billedThroughSendAnyway: 'Mandar de todos modos',
       issueDateStalePast: 'La fecha de emisión de esta factura es {{date}} (hace {{days}} días).',
       issueDateStaleFuture: 'La fecha de emisión de esta factura es {{date}} (en {{days}} días).',
       issueDateDueMoves: 'Cambiarla a hoy ({{today}}) mueve el vencimiento al {{due}}.',
@@ -7715,6 +7721,9 @@ export const dashboard: Record<Locale, DashboardDict> = {
       emailBody: 'Hi,\n\nPlease find your invoice attached.\nYou can view it here: {{link}}\n\nThank you for your business.',
       sendNoEmail: 'This client has no email on file.',
       issueDateStaleTitle: 'Use today’s date?',
+      billedThroughSendTitle: 'Billed through {{company}}',
+      billedThroughSendMsg: 'This invoice was already billed to the client on {{company}} invoice {{number}}. Sending this one too could get it paid twice. Send the reminder from {{company}} instead.',
+      billedThroughSendAnyway: 'Send anyway',
       issueDateStalePast: 'This invoice’s issue date is {{date}} ({{days}} days ago).',
       issueDateStaleFuture: 'This invoice’s issue date is {{date}} ({{days}} days from now).',
       issueDateDueMoves: 'Changing it to today ({{today}}) moves the due date to {{due}}.',

@@ -59,8 +59,16 @@ export function pinPrintFooter(root: HTMLElement | null, marginMm: number): () =
   // left on the page it already lands on.
   const measuredH = footer.getBoundingClientRect().height;
   const footerH = measuredH > 200 ? 60 : measuredH;
-  const remainder = ((contentBefore % P) + P) % P; // used height on the last page
-  let spacer = P - remainder - footerH; // fill to that page's bottom
+  // When only the footer (or a sliver) would spill onto an extra page, shrink
+  // the document up to 12% so it ends on the previous page instead of printing
+  // a near-blank last page.
+  const total = contentBefore + footerH;
+  const pages = Math.ceil(total / P);
+  const fit = pages > 1 ? ((pages - 1) * P) / total : 1;
+  const scale = fit < 1 && fit >= 0.88 ? fit * 0.99 : 1;
+  const Pz = P / scale; // page height in the document's own (unzoomed) px
+  const remainder = ((contentBefore % Pz) + Pz) % Pz; // used height on the last page
+  let spacer = Pz - remainder - footerH; // fill to that page's bottom
   if (!isFinite(spacer) || spacer < 0) spacer = 0; // don't push to a new page
 
   const spacerEl = document.createElement('div');
@@ -77,7 +85,10 @@ export function pinPrintFooter(root: HTMLElement | null, marginMm: number): () =
   page.style.height = saved.height;
   page.style.width = saved.width;
 
-  return () => spacerEl.remove();
+  const savedZoom = page.style.zoom;
+  if (scale < 1) page.style.zoom = String(scale);
+
+  return () => { spacerEl.remove(); page.style.zoom = savedZoom; };
 }
 
 /** Wire beforeprint/afterprint to pin + unpin. Returns an unsubscribe fn.

@@ -1071,6 +1071,20 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
   const sendInvoice = async (opts?: { resend?: boolean; reminder?: boolean }) => {
     if (opts?.reminder) opts = { ...opts, resend: true };
     if (!invoice) return;
+    // Billed through another company: the client pays it on THAT company's
+    // invoice — emailing this one too invites a double payment. Ask first.
+    const via = activeBillThrough(invoice.billedThrough);
+    if (via) {
+      const fill = (s: string) => s.split('{{company}}').join(via.business_name).replace('{{number}}', `#${via.invoice_number}`);
+      const go = await confirm({
+        title: fill(tInv.billedThroughSendTitle),
+        message: fill(tInv.billedThroughSendMsg),
+        confirmText: tInv.billedThroughSendAnyway,
+        cancelText: full.common.buttons.cancel,
+        destructive: true,
+      });
+      if (!go) return;
+    }
     // Issue date isn't today → offer to move it (and the due date) before the
     // client sees it. Not on a resend: the invoice already went out.
     const moved = opts?.resend ? null : await offerIssueDateToday(supabase, id, tInv, full.dashboard.dateLocale);
