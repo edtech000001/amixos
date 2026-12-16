@@ -344,6 +344,13 @@ export type DashboardDict = {
       deleteConfirm: string;
       deleteBtn: string;
       byUser: string;
+      /** Automatic reminder emails (migration 289). */
+      autoLabel: string;
+      autoHint: string;
+      autoBilledThrough: string;
+      autoBeforeStart: string;
+      autoOffHint: string;
+      autoTag: string;
       listReminded: string;
       listRemindedToday: string;
       listNotReminded: string;
@@ -1736,6 +1743,13 @@ export type DashboardDict = {
       kinds: Record<'invoice' | 'reminder' | 'reminder_overdue' | 'proposal' | 'price_sheet' | 'policy', { name: string; hint: string }>;
       subjectLabel: string; bodyLabel: string; varsHint: string; policySubjectHint: string;
       custom: string; standard: string; reset: string; save: string; saved: string; saveError: string;
+      /** Automatic payment-reminder emails (migration 289). */
+      auto: {
+        title: string; subtitle: string; enable: string;
+        firstLabel: string; everyLabel: string; maxLabel: string; daysUnit: string; everyUnit: string;
+        sendingFrom: string; needGmail: string; onlyNew: string;
+        errGmail: string; errOther: string;
+      };
     };
     display: { heading: string; splitView: string; splitViewHint: string; expand: string; backToSplit: string; fullPage: string };
     importHub: {
@@ -4044,6 +4058,12 @@ export const dashboard: Record<Locale, DashboardDict> = {
         deleteConfirm: '¿Eliminar este recordatorio?',
         deleteBtn: 'Eliminar',
         byUser: 'por {{name}}',
+        autoLabel: 'Recordatorios automáticos por correo',
+        autoHint: '{{first}} días después del vencimiento, luego cada {{every}} días (máx. {{max}}).',
+        autoBilledThrough: 'Facturada a través de {{company}} — sin recordatorios automáticos.',
+        autoBeforeStart: 'Venció antes de activar los recordatorios automáticos. Actívalo para incluirla.',
+        autoOffHint: 'Apagado para esta factura.',
+        autoTag: 'Automático',
         listReminded: 'Recordado hace {{n}} d',
         listRemindedToday: 'Recordado hoy',
         listNotReminded: 'Sin recordatorio',
@@ -5401,6 +5421,21 @@ export const dashboard: Record<Locale, DashboardDict> = {
         save: 'Guardar',
         saved: 'Guardado',
         saveError: 'No se pudo guardar. Intenta de nuevo.',
+        auto: {
+          title: 'Recordatorios automáticos',
+          subtitle: 'Envía el correo de recordatorio de pago (factura vencida) por ti cuando una factura sigue sin pagarse. Usa tu mensaje de arriba y la forma de envío de tus facturas (PDF / enlace).',
+          enable: 'Enviar recordatorios automáticos por correo',
+          firstLabel: 'Primer recordatorio',
+          everyLabel: 'Luego cada',
+          maxLabel: 'Máximo de recordatorios',
+          daysUnit: 'días después del vencimiento',
+          everyUnit: 'días',
+          sendingFrom: 'Se envían desde {{email}} cada mañana. Nunca a facturas facturadas a través de otra empresa.',
+          needGmail: 'Conecta Gmail en Ajustes → Conexiones para activar esto.',
+          onlyNew: 'Solo facturas que venzan desde el {{date}}. Las más antiguas se pueden activar una por una en la factura.',
+          errGmail: 'Gmail está desconectado — reconéctalo en Ajustes → Conexiones. Los recordatorios están en pausa.',
+          errOther: 'El último envío automático falló ({{error}}). Se reintentará.',
+        },
       },
       display: { heading: 'Pantalla', splitView: 'Vista dividida', splitViewHint: 'En pantallas anchas, muestra la lista junto al elemento abierto.', expand: 'Abrir en pantalla completa', backToSplit: 'Volver a vista dividida', fullPage: 'Página completa' },
       importHub: {
@@ -7696,6 +7731,12 @@ export const dashboard: Record<Locale, DashboardDict> = {
         deleteConfirm: 'Delete this reminder?',
         deleteBtn: 'Delete',
         byUser: 'by {{name}}',
+        autoLabel: 'Automatic email reminders',
+        autoHint: '{{first}} days after the due date, then every {{every}} days (up to {{max}}).',
+        autoBilledThrough: 'Billed through {{company}} — no automatic reminders.',
+        autoBeforeStart: 'Due before automatic reminders were turned on. Switch on to include it.',
+        autoOffHint: 'Off for this invoice.',
+        autoTag: 'Automatic',
         listReminded: 'Reminded {{n}}d ago',
         listRemindedToday: 'Reminded today',
         listNotReminded: 'Not reminded',
@@ -9050,6 +9091,21 @@ export const dashboard: Record<Locale, DashboardDict> = {
         save: 'Save',
         saved: 'Saved',
         saveError: "Couldn't save. Try again.",
+        auto: {
+          title: 'Automatic reminders',
+          subtitle: "Sends the payment-reminder (past due) email for you while an invoice stays unpaid. Uses your message above and your invoices' delivery (PDF / link).",
+          enable: 'Send automatic email reminders',
+          firstLabel: 'First reminder',
+          everyLabel: 'Then every',
+          maxLabel: 'Most reminders',
+          daysUnit: 'days after the due date',
+          everyUnit: 'days',
+          sendingFrom: 'Sent from {{email}} each morning. Never for invoices billed through another company.',
+          needGmail: 'Connect Gmail in Settings → Connections to turn this on.',
+          onlyNew: 'Only invoices due since {{date}}. Older ones can be switched on one at a time on the invoice.',
+          errGmail: 'Gmail is disconnected — reconnect it in Settings → Connections. Reminders are paused.',
+          errOther: 'The last automatic send failed ({{error}}). It will retry.',
+        },
       },
       display: { heading: 'Display', splitView: 'Split view', splitViewHint: 'On wide screens, show the list beside the open item.', expand: 'Open full page', backToSplit: 'Back to split view', fullPage: 'Full page' },
       importHub: {

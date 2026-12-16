@@ -20,6 +20,9 @@ import {
   type InvoiceReminder,
   type ReminderMethod,
 } from '../../lib/invoiceReminders';
+import {
+  autoReminderState, fetchInvoiceAutoReminder, setInvoiceAutoReminders, type InvoiceAutoReminder,
+} from '../../lib/autoReminders';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SupabaseLike = any;
@@ -77,7 +80,11 @@ export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Automatic reminder emails (migration 289): null = off for the business.
+  const [auto, setAuto] = useState<InvoiceAutoReminder | null>(null);
+
   const load = async () => {
+    void fetchInvoiceAutoReminder(supabase, businessId, invoiceId).then(setAuto);
     try {
       setReminders(await fetchInvoiceReminders(supabase, invoiceId));
       setUnavailable(false);
@@ -144,6 +151,22 @@ export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit,
     : t.none;
   const shown = showAll ? reminders : reminders.slice(0, COLLAPSED);
 
+  const autoState = auto
+    ? autoReminderState({ setting: auto.setting, dueDate: auto.dueDate, since: auto.cfg.since, billedThrough: !!auto.billedThroughName })
+    : null;
+  const toggleAuto = async (on: boolean) => {
+    if (!auto) return;
+    const prev = auto;
+    setAuto({ ...auto, setting: on });
+    try { await setInvoiceAutoReminders(supabase, invoiceId, on); } catch { setAuto(prev); }
+  };
+  const autoHint = !auto || !autoState ? ''
+    : autoState.reason === 'billed_through' ? t.autoBilledThrough.replace('{{company}}', auto.billedThroughName ?? '')
+    : autoState.reason === 'before_start' ? t.autoBeforeStart
+    : autoState.reason === 'turned_off' ? t.autoOffHint
+    : t.autoHint.replace('{{first}}', String(auto.cfg.firstDays)).replace('{{every}}', String(auto.cfg.everyDays)).replace('{{max}}', String(auto.cfg.max));
+  const autoLocked = !canEdit || autoState?.reason === 'billed_through';
+
   return (
     <View className="bg-card rounded-2xl border border-border-soft shadow-sm p-4 mb-4">
       <View className="flex-row items-center gap-3">
@@ -156,11 +179,34 @@ export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit,
         </View>
       </View>
 
+      {auto && autoState ? (
+        <View className="mt-3 pt-3 border-t border-border-soft flex-row items-center gap-3">
+          <View className="flex-1 min-w-0">
+            <Text className="text-sm font-semibold text-ink">{t.autoLabel}</Text>
+            <Text className="text-xs text-faint mt-0.5">{autoHint}</Text>
+          </View>
+          {/* Style-driven Pressable toggle (not RN <Switch>, not swapped classNames) — same as PriceSyncSheet. */}
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel={t.autoLabel}
+            accessibilityState={{ checked: autoState.on, disabled: autoLocked }}
+            disabled={autoLocked}
+            hitSlop={8}
+            onPress={() => void toggleAuto(!autoState.on)}
+            style={{ width: 46, height: 28, borderRadius: 14, padding: 3, justifyContent: 'center',
+                     backgroundColor: autoState.on ? c.primary : 'rgba(120,120,128,0.36)', opacity: autoLocked ? 0.5 : 1 }}
+          >
+            <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff', alignSelf: autoState.on ? 'flex-end' : 'flex-start' }} />
+          </Pressable>
+        </View>
+      ) : null}
+
       {shown.length > 0 ? (
         <View className="mt-3 pt-3 border-t border-border-soft gap-3">
           {shown.map(r => {
             const Icon = METHOD_ICON[r.method];
-            const by = r.createdBy && nameById?.[r.createdBy] ? t.byUser.replace('{{name}}', nameById[r.createdBy]) : null;
+            const by = r.automatic ? t.autoTag
+              : r.createdBy && nameById?.[r.createdBy] ? t.byUser.replace('{{name}}', nameById[r.createdBy]) : null;
             return (
               <View key={r.id} className="flex-row items-start gap-3">
                 <View className="mt-0.5">

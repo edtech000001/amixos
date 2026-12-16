@@ -3,6 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import { EmailTemplatesSection } from '@/components/settings/EmailTemplatesSection';
+import { AutoRemindersSection } from '@/components/settings/AutoRemindersSection';
 import { useSplitViewPref } from '@/components/dashboard/SplitSection';
 import { invalidateGmailSender } from '@amixos/shared/lib/gmailSend';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
@@ -3843,6 +3844,7 @@ export default function AjustesPage() {
           {tab === 'correos' && (
             <div className="flex flex-col gap-5">
               <EmailTemplatesSection />
+              <AutoRemindersSection />
             </div>
           )}
 

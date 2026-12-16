@@ -6,7 +6,7 @@ import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 
-import { googleSyncRouter } from './routes/googleSync';
+import { googleSyncRouter, gmailCronRouter } from './routes/googleSync';
 import { invitesRouter } from './routes/invites';
 import { adminRouter } from './routes/admin';
 import { mapRouter } from './routes/map';
@@ -97,6 +97,7 @@ app.use('/api/v1/account', rejectImpersonated, accountRouter);
 app.use('/api/v1/bug-reports', bugReportsRouter);
 app.use('/api/v1/notifications', notificationsRouter);
 app.use('/api/v1/google-sync', rejectImpersonated, googleSyncRouter);
+app.use('/api/v1/cron/gmail', gmailCronRouter);
 app.use('/api/v1/invites', rejectImpersonated, invitesRouter);
 app.use('/api/v1/admin', rejectImpersonated, adminRouter);
 app.use('/api/v1/map', mapRouter);

@@ -710,8 +710,10 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
               </View>
             ) : null}
             {!draft && viewing && !split ? renderDetail(viewing) : null}
+            {/* automaticallyAdjustKeyboardInsets: the KAV alone still left the lower
+                fields (client prices, auto-price terms) under the keyboard. */}
             {draft ? (
-              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
+              <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}>
                 {/* Tap on blank space = unfocus the field, which closes an open
                     unit/category dropdown. The ScrollView only does this itself
                     while the soft keyboard is up (not with a hardware keyboard,

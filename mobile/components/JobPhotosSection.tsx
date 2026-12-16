@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { healThumb } from '@/lib/photoThumbs';
 import { ViewerPhoto } from '@/components/ViewerPhoto';
+import { ZoomableView } from '@/components/ZoomableView';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { thumbUrl, withThumbPaths } from '@amixos/shared/lib/photoThumbs';
 import { SkeletonImage } from '@/components/SkeletonImage';
 import {
@@ -13,7 +15,6 @@ import {
   Modal as RNModal,
   useWindowDimensions,
   FlatList,
-  ScrollView,
   type NativeSyntheticEvent,
   type NativeScrollEvent,
 } from 'react-native';
@@ -80,6 +81,9 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
     void hasClipboardImage().then(setCanPaste);
   };
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // Swiping between photos is off while zoomed (one-finger drag pans instead).
+  const [zoomed, setZoomed] = useState(false);
+  useEffect(() => setZoomed(false), [viewerIndex]); // new page / closed = not zoomed
   const viewerListRef = useRef<FlatList<JobPhoto>>(null);
 
   const load = useCallback(async () => {
@@ -277,28 +281,11 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
   // One swipeable page per photo, each with rotation-aware sizing: when
   // rotated 90/270 the on-screen footprint is the box's swapped dimensions,
   // so size the box swapped to keep the rotated image inside the viewport.
-  const renderViewerPage = ({ item }: { item: JobPhoto }) => {
+  const renderViewerPage = ({ item, index }: { item: JobPhoto; index: number }) => {
     const r = (item.rotation ?? 0) % 360;
     const swap = r === 90 || r === 270;
-    // Each page is its own zoomable ScrollView: pinch-to-zoom (and pan while
-    // zoomed) is handled natively. At zoom 1 the content exactly fits, so a
-    // horizontal swipe bubbles up to the outer paging FlatList instead of
-    // scrolling here. Zoom resets to fit whenever the page unmounts on swipe.
     return (
-      <ScrollView
-        style={{ width: screenW, height: availH }}
-        contentContainerStyle={{
-          width: screenW,
-          height: availH,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-        maximumZoomScale={4}
-        minimumZoomScale={1}
-        bouncesZoom
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
-      >
+      <ZoomableView width={screenW} height={availH} active={index === viewerIndex} onZoomChange={setZoomed}>
         <ViewerPhoto
           uri={photoUrls[item.storage_path]}
           thumbUri={thumbUrl(photoUrls, item.storage_path)}
@@ -308,7 +295,7 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
             transform: [{ rotate: `${r}deg` }],
           }}
         />
-      </ScrollView>
+      </ZoomableView>
     );
   };
 
@@ -445,7 +432,8 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
         animationType="fade"
         onRequestClose={() => setViewerIndex(null)}
       >
-        <View style={{ flex: 1, backgroundColor: '#000' }}>
+        {/* Gesture handlers inside an RN Modal need their own root view. */}
+        <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000' }}>
           {/* Header */}
           <View
             style={{
@@ -483,9 +471,10 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
               ref={viewerListRef}
               data={photos}
               keyExtractor={p => p.id}
-              extraData={photos}
+              extraData={[photos, viewerIndex]}
               horizontal
               pagingEnabled
+              scrollEnabled={!zoomed}
               // Full-size photos are heavy: keep only the visible page and its neighbours
               // mounted (the default ~21 ran iOS out of image memory → black photos).
               initialNumToRender={1}
@@ -528,7 +517,7 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
               <ChevronRight size={26} color="#FFFFFF" />
             </Pressable>
           </View>
-        </View>
+        </GestureHandlerRootView>
       </RNModal>
     </View>
   );

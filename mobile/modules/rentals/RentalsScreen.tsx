@@ -9,6 +9,8 @@
 // shared/lib/rentals.ts.
 
 import { ViewerPhoto } from '@/components/ViewerPhoto';
+import { ZoomableView } from '@/components/ZoomableView';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { healThumb, uploadGalleryPhoto } from '@/lib/photoThumbs';
 import { thumbPath, thumbUrl, withThumbPaths } from '@amixos/shared/lib/photoThumbs';
 import { SkeletonImage } from '@/components/SkeletonImage';
@@ -1453,6 +1455,9 @@ export default function RentalsScreen() {
   // ── Fullscreen property-photo viewer: swipe pages, native pinch-zoom
   //    (zoomable ScrollView per page), rotate + cover + delete ─────────────
   const [photoViewer, setPhotoViewer] = useState<number | null>(null);
+  // Swiping between photos is off while zoomed (one-finger drag pans instead).
+  const [photoZoomed, setPhotoZoomed] = useState(false);
+  useEffect(() => setPhotoZoomed(false), [photoViewer]); // new page / closed = not zoomed
   const photoViewerListRef = useRef<FlatList<RentalPropertyPhoto>>(null);
   const viewerPhoto = photoViewer !== null ? propPhotos[photoViewer] : null;
 
@@ -2263,14 +2268,15 @@ export default function RentalsScreen() {
           </Pressable>
         ) : null}
 
-        {/* Fullscreen photo viewer — swipe pages, native pinch-zoom */}
+        {/* Fullscreen photo viewer — swipe pages, pinch/double-tap zoom (ZoomableView) */}
         <RNModal visible={viewerPhoto !== null} transparent animationType="fade" onRequestClose={() => setPhotoViewer(null)}>
           {(() => {
             const screenW = winW;
             const screenH = winH;
             const availH = screenH - insets.top - insets.bottom - 120;
             return (
-              <View style={{ flex: 1, backgroundColor: '#000' }}>
+              // Gesture handlers inside an RN Modal need their own root view.
+              <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000' }}>
                 <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                   <Pressable onPress={() => setPhotoViewer(null)} hitSlop={10}>
                     <X size={26} color="#FFFFFF" />
@@ -2301,9 +2307,10 @@ export default function RentalsScreen() {
                     ref={photoViewerListRef}
                     data={propPhotos}
                     keyExtractor={p => p.id}
-                    extraData={propPhotos}
+                    extraData={[propPhotos, photoViewer]}
                     horizontal
                     pagingEnabled
+                    scrollEnabled={!photoZoomed}
                     // Full-size photos are heavy: keep only the visible page and its neighbours
                     // mounted (the default ~21 ran iOS out of image memory → black photos).
                     initialNumToRender={1}
@@ -2319,25 +2326,17 @@ export default function RentalsScreen() {
                       // straight back and reopens the viewer — an inescapable loop.
                       setPhotoViewer(prev => (prev === null || prev === idx ? prev : idx));
                     }}
-                    renderItem={({ item }) => {
+                    renderItem={({ item, index }) => {
                       const r = (item.rotation ?? 0) % 360;
                       const swap = r === 90 || r === 270;
                       return (
-                        <ScrollView
-                          style={{ width: screenW, height: availH }}
-                          contentContainerStyle={{ width: screenW, height: availH, alignItems: 'center', justifyContent: 'center' }}
-                          maximumZoomScale={4}
-                          minimumZoomScale={1}
-                          bouncesZoom
-                          showsHorizontalScrollIndicator={false}
-                          showsVerticalScrollIndicator={false}
-                        >
+                        <ZoomableView width={screenW} height={availH} active={index === photoViewer} onZoomChange={setPhotoZoomed}>
                           <ViewerPhoto
                             uri={detailPhotoUrls[item.storage_path]}
           thumbUri={thumbUrl(detailPhotoUrls, item.storage_path)}
                             style={{ width: swap ? availH : screenW, height: swap ? screenW : availH, transform: [{ rotate: `${r}deg` }] }}
                           />
-                        </ScrollView>
+                        </ZoomableView>
                       );
                     }}
                   />
@@ -2354,7 +2353,7 @@ export default function RentalsScreen() {
                     <ChevronRight size={24} color="#FFFFFF" />
                   </Pressable>
                 </View>
-              </View>
+              </GestureHandlerRootView>
             );
           })()}
         </RNModal>

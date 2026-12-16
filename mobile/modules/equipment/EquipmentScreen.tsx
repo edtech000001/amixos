@@ -4,6 +4,8 @@
 // an active employee.
 
 import { ViewerPhoto } from '@/components/ViewerPhoto';
+import { ZoomableView } from '@/components/ZoomableView';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { healThumb } from '@/lib/photoThumbs';
 import { thumbPath, thumbUrl, withThumbPaths } from '@amixos/shared/lib/photoThumbs';
 import { SkeletonImage } from '@/components/SkeletonImage';
@@ -526,6 +528,9 @@ export default function EquipmentScreen() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   // Full-screen photo viewer (detail view) — index into `photos`, or null.
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // Swiping between photos is off while zoomed (one-finger drag pans instead).
+  const [zoomed, setZoomed] = useState(false);
+  useEffect(() => setZoomed(false), [viewerIndex]); // new page / closed = not zoomed
   const viewerListRef = useRef<FlatList<EquipmentPhoto>>(null);
   // Bottom-sheet delete confirmation (one-hand friendly; replaces Alert).
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -1112,26 +1117,11 @@ export default function EquipmentScreen() {
 
   // One swipeable page per photo, sized so the rotated image stays inside the
   // viewport (90/270 swap the on-screen footprint).
-  const renderViewerPage = ({ item }: { item: EquipmentPhoto }) => {
+  const renderViewerPage = ({ item, index }: { item: EquipmentPhoto; index: number }) => {
     const r = (item.rotation ?? 0) % 360;
     const swap = r === 90 || r === 270;
-    // Zoomable page: pinch-to-zoom + pan handled natively. At zoom 1 the content
-    // fits exactly, so horizontal swipes bubble to the outer paging FlatList.
     return (
-      <ScrollView
-        style={{ width: screenW, height: viewerAvailH }}
-        contentContainerStyle={{
-          width: screenW,
-          height: viewerAvailH,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-        maximumZoomScale={4}
-        minimumZoomScale={1}
-        bouncesZoom
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
-      >
+      <ZoomableView width={screenW} height={viewerAvailH} active={index === viewerIndex} onZoomChange={setZoomed}>
         <ViewerPhoto
           uri={photoUrls[item.storage_path]}
           thumbUri={thumbUrl(photoUrls, item.storage_path)}
@@ -1141,7 +1131,7 @@ export default function EquipmentScreen() {
             transform: [{ rotate: `${r}deg` }],
           }}
         />
-      </ScrollView>
+      </ZoomableView>
     );
   };
 
@@ -1742,7 +1732,8 @@ export default function EquipmentScreen() {
         animationType="fade"
         onRequestClose={() => setViewerIndex(null)}
       >
-        <View style={{ flex: 1, backgroundColor: '#000' }}>
+        {/* Gesture handlers inside an RN Modal need their own root view. */}
+        <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000' }}>
           <View
             style={{
               paddingTop: insets.top + 8,
@@ -1784,9 +1775,10 @@ export default function EquipmentScreen() {
               ref={viewerListRef}
               data={photos}
               keyExtractor={(p) => p.id}
-              extraData={photos}
+              extraData={[photos, viewerIndex]}
               horizontal
               pagingEnabled
+              scrollEnabled={!zoomed}
               // Full-size photos are heavy: keep only the visible page and its neighbours
               // mounted (the default ~21 ran iOS out of image memory → black photos).
               initialNumToRender={1}
@@ -1828,7 +1820,7 @@ export default function EquipmentScreen() {
               <ChevronRight size={26} color="#FFFFFF" />
             </Pressable>
           </View>
-        </View>
+        </GestureHandlerRootView>
       </RNModal>
 
       {/* Delete confirmation — bottom sheet (one-hand friendly). */}

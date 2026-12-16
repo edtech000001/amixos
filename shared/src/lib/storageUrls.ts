@@ -122,13 +122,18 @@ export function useSignedUrls(
       setUrls({});
       return;
     }
+    let retry: ReturnType<typeof setTimeout> | undefined;
     signedUrls(supabase, key.split('|'), ttl, bucket).then((m) => {
-      if (!cancelled && Object.keys(m).length) setUrls(m); // a failed re-sign keeps the old URLs
+      if (cancelled) return;
+      if (Object.keys(m).length) setUrls(m); // a failed re-sign keeps the old URLs
+      // Failed (flaky signal): try again soon instead of at the 80% mark — photos stayed black.
+      else retry = setTimeout(() => setRound((r) => r + 1), 3000);
     });
     const timer = setTimeout(() => setRound((r) => r + 1), ttl * 800); // 80% of the TTL
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      if (retry) clearTimeout(retry);
     };
   }, [supabase, key, ttl, bucket, round]);
   return urls;

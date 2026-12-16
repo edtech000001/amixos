@@ -16,13 +16,22 @@ export function ViewerPhoto({ uri, thumbUri, style }: {
   if (X) {
     // Disk-cached by storage path, so a photo opened before shows instantly
     // even after its signed URL was re-minted.
+    // The thumbnail is its own layer underneath, not expo-image's `placeholder`:
+    // on iOS that placeholder sometimes rendered blank or mis-sized/off-centre
+    // while the full photo was still downloading.
     return (
       <View style={style}>
+        {thumb ? (
+          <X.Image
+            source={{ uri: thumb, cacheKey: imageCacheKey(thumb) }}
+            contentFit="contain"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
         <X.Image
           source={uri ? { uri, cacheKey: imageCacheKey(uri) } : null}
-          placeholder={thumb ? { uri: thumb, cacheKey: imageCacheKey(thumb) } : undefined}
-          placeholderContentFit="contain"
           contentFit="contain"
+          priority="high"
           transition={150}
           style={StyleSheet.absoluteFill}
         />

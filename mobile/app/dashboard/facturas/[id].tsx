@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { ZoomableView } from '@/components/ZoomableView';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { customEmail, fetchEmailTemplates } from '@amixos/shared/lib/emailTemplates';
 import { pdfMargins } from '@/lib/pdfMargins';
 import { WebView } from 'react-native-webview';
@@ -2077,17 +2079,18 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
 
       {/* Payment photo viewer */}
       <RNModal visible={!!viewPhoto} transparent animationType="fade" onRequestClose={() => setViewPhoto(null)}>
-        <View className="flex-1 items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.95)' }}>
+        {/* Gesture handlers inside an RN Modal need their own root view. */}
+        <GestureHandlerRootView style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.95)' }}>
           {/* Tap-to-close lives on an absolute sibling BEHIND the image rather
               than wrapping it: wrapping would swallow the pinch and pan the
-              zoomable ScrollView needs. Taps in the margins still close. */}
+              zoomable view needs. Taps in the margins still close. */}
           <Pressable
             onPress={() => setViewPhoto(null)}
             style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
           />
           {viewPhoto ? (() => {
-            // A zoomable ScrollView, matching the job-photos viewer: pinch to
-            // zoom AND pan while zoomed, handled natively. The old version
+            // ZoomableView, same as the job-photos viewer: pinch to zoom, pan
+            // while zoomed, double-tap. The old version
             // toggled a fixed 2.2x scale with no panning, so a check number in
             // a corner was unreachable — the whole reason to zoom a photo of a
             // cheque.
@@ -2098,16 +2101,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
             const r = viewPhoto.rotation % 360;
             const swap = r === 90 || r === 270;
             return (
-              <ScrollView
-                style={{ width: photoViewW, height: photoViewH }}
-                contentContainerStyle={{ width: photoViewW, height: photoViewH, alignItems: 'center', justifyContent: 'center' }}
-                maximumZoomScale={5}
-                minimumZoomScale={1}
-                bouncesZoom
-                centerContent
-                showsHorizontalScrollIndicator={false}
-                showsVerticalScrollIndicator={false}
-              >
+              <ZoomableView width={photoViewW} height={photoViewH}>
                 <Image
                   source={{ uri: viewPhoto.url }}
                   resizeMode="contain"
@@ -2117,7 +2111,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
                     transform: [{ rotate: `${r}deg` }],
                   }}
                 />
-              </ScrollView>
+              </ZoomableView>
             );
           })() : null}
           {/* Action bar — nested Pressables keep taps off the close backdrop. */}
@@ -2136,7 +2130,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
               <X size={18} color="#FFFFFF" />
             </Pressable>
           </View>
-        </View>
+        </GestureHandlerRootView>
       </RNModal>
 
       {confirmSheet}

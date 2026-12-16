@@ -19,6 +19,8 @@ export interface InvoiceReminder {
   note: string | null;
   createdBy: string | null;
   createdAt: string;
+  /** Sent by automatic reminders (migration 289). */
+  automatic: boolean;
 }
 
 interface ReminderRow {
@@ -28,6 +30,7 @@ interface ReminderRow {
   note: string | null;
   created_by: string | null;
   created_at: string;
+  automatic?: boolean;
 }
 
 const toMethod = (m: string): ReminderMethod =>
@@ -35,12 +38,15 @@ const toMethod = (m: string): ReminderMethod =>
 
 /** Newest first. Bounded per invoice (a handful of rows), so no paging. */
 export async function fetchInvoiceReminders(supabase: SupabaseLike, invoiceId: string): Promise<InvoiceReminder[]> {
-  const { data, error } = await supabase
+  const read = (cols: string) => supabase
     .from('invoice_reminders')
-    .select('id, reminded_on, method, note, created_by, created_at')
+    .select(cols)
     .eq('invoice_id', invoiceId)
     .order('reminded_on', { ascending: false })
     .order('created_at', { ascending: false });
+  let { data, error } = await read('id, reminded_on, method, note, created_by, created_at, automatic');
+  // Before migration 289 there's no `automatic` column.
+  if (error?.code === '42703') ({ data, error } = await read('id, reminded_on, method, note, created_by, created_at'));
   if (error) throw error;
   return ((data ?? []) as ReminderRow[]).map(r => ({
     id: r.id,
@@ -49,6 +55,7 @@ export async function fetchInvoiceReminders(supabase: SupabaseLike, invoiceId: s
     note: r.note,
     createdBy: r.created_by,
     createdAt: r.created_at,
+    automatic: !!r.automatic,
   }));
 }
 

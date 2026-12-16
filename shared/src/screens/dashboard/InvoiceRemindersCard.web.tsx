@@ -16,6 +16,9 @@ import {
   type InvoiceReminder,
   type ReminderMethod,
 } from '../../lib/invoiceReminders';
+import {
+  autoReminderState, fetchInvoiceAutoReminder, setInvoiceAutoReminders, type InvoiceAutoReminder,
+} from '../../lib/autoReminders';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SupabaseLike = any;
@@ -73,7 +76,11 @@ export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Automatic reminder emails (migration 289): null = off for the business.
+  const [auto, setAuto] = useState<InvoiceAutoReminder | null>(null);
+
   const load = async () => {
+    void fetchInvoiceAutoReminder(supabase, businessId, invoiceId).then(setAuto);
     try {
       setReminders(await fetchInvoiceReminders(supabase, invoiceId));
       setUnavailable(false);
@@ -140,6 +147,21 @@ export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit,
     : t.none;
   const shown = showAll ? reminders : reminders.slice(0, COLLAPSED);
 
+  const autoState = auto
+    ? autoReminderState({ setting: auto.setting, dueDate: auto.dueDate, since: auto.cfg.since, billedThrough: !!auto.billedThroughName })
+    : null;
+  const toggleAuto = async (on: boolean) => {
+    if (!auto) return;
+    const prev = auto;
+    setAuto({ ...auto, setting: on });
+    try { await setInvoiceAutoReminders(supabase, invoiceId, on); } catch { setAuto(prev); }
+  };
+  const autoHint = !auto || !autoState ? ''
+    : autoState.reason === 'billed_through' ? t.autoBilledThrough.replace('{{company}}', auto.billedThroughName ?? '')
+    : autoState.reason === 'before_start' ? t.autoBeforeStart
+    : autoState.reason === 'turned_off' ? t.autoOffHint
+    : t.autoHint.replace('{{first}}', String(auto.cfg.firstDays)).replace('{{every}}', String(auto.cfg.everyDays)).replace('{{max}}', String(auto.cfg.max));
+
   return (
     <div className="bg-card rounded-2xl border border-border-soft shadow-sm p-4">
       <div className="flex items-center gap-3">
@@ -152,11 +174,32 @@ export function InvoiceRemindersCard({ supabase, businessId, invoiceId, canEdit,
         </div>
       </div>
 
+      {auto && autoState ? (
+        <div className="mt-4 pt-4 border-t border-border-soft flex items-start gap-3">
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-ink">{t.autoLabel}</p>
+            <p className="text-xs text-faint mt-0.5">{autoHint}</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoState.on}
+            aria-label={t.autoLabel}
+            disabled={!canEdit || autoState.reason === 'billed_through'}
+            onClick={() => void toggleAuto(!autoState.on)}
+            className={`relative w-11 h-6 rounded-full shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${autoState.on ? 'bg-primary' : 'bg-border'}`}
+          >
+            <span className="absolute top-1 left-1 w-4 h-4 rounded-full bg-card transition-transform" style={{ transform: autoState.on ? 'translateX(20px)' : 'translateX(0)' }} />
+          </button>
+        </div>
+      ) : null}
+
       {shown.length > 0 ? (
         <ul className="mt-4 pt-4 border-t border-border-soft space-y-3">
           {shown.map(r => {
             const Icon = METHOD_ICON[r.method];
-            const by = r.createdBy && nameById?.[r.createdBy] ? t.byUser.replace('{{name}}', nameById[r.createdBy]) : null;
+            const by = r.automatic ? t.autoTag
+              : r.createdBy && nameById?.[r.createdBy] ? t.byUser.replace('{{name}}', nameById[r.createdBy]) : null;
             return (
               <li key={r.id} className="group flex items-start gap-3">
                 <Icon size={16} className="mt-0.5 shrink-0 text-muted" />

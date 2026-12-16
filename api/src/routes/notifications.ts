@@ -13,7 +13,7 @@ const BATCH = 500;          // rows claimed per run
 const EXPO_CHUNK = 100;     // Expo's max messages per request
 const STALE_MS = 24 * 3600_000; // never push something a day old
 
-function cronOk(req: Request, res: Response): boolean {
+export function cronOk(req: Request, res: Response): boolean {
   const expected = process.env.CRON_SECRET;
   if (!expected) { res.status(500).json({ success: false, message: 'CRON_SECRET not configured' }); return false; }
   const got = req.headers['x-cron-secret'];

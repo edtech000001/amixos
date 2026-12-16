@@ -26,6 +26,7 @@ import { fetchAll } from '../lib/supabaseFetch';
 import { rlsClient } from '../lib/supabaseRls';
 import { buildMime, hasLineBreak, toBase64Url } from '../lib/mime';
 import { htmlToPdf } from '../lib/pdf';
+import { cronOk } from './notifications';
 
 // Default contact group name Amixos creates / uses on the user's Google
 // account if they haven't picked one explicitly. Keeps synced contacts
@@ -1062,71 +1063,63 @@ const MAX_RECIPIENTS = 20;
  * Errors: gmail_not_connected (no gmail.send scope) · reconnect_required ·
  *         pdf_failed · send_failed — the app offers "use my mail app" on any.
  */
-googleSyncRouter.post('/send-email', async (req: AuthRequest, res) => {
-  const userId = req.user?.id;
-  if (!userId) return res.status(401).json({ success: false, message: 'Unauthenticated' });
+type SendBody = { to: string[]; cc: string[]; subject: string; body: string; attachment: { filename: string; html: string } | null };
 
-  const { business_id, to, cc, subject, body, attachment } = req.body ?? {};
+/** Validate a send-email body. Returns the parsed message or an error code. */
+function parseSendBody(b: Record<string, unknown> | undefined): SendBody | { error: string } {
+  const { to, cc, subject, body, attachment } = (b ?? {}) as Record<string, any>;
   const list = (v: unknown) => (Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean) : []);
   const toList = list(to);
   const ccList = list(cc);
-  const bad = (message: string) => res.status(400).json({ success: false, message });
-  if (!business_id || typeof business_id !== 'string') return bad('business_id required');
-  if (!toList.length) return bad('to required');
-  if (toList.length + ccList.length > MAX_RECIPIENTS) return bad('too_many_recipients');
-  if ([...toList, ...ccList].some(a => !EMAIL_RE.test(a) || hasLineBreak(a))) return bad('invalid_address');
-  if (typeof subject !== 'string' || !subject.trim() || subject.length > 300 || hasLineBreak(subject)) return bad('invalid_subject');
-  if (typeof body !== 'string' || body.length > 20_000) return bad('invalid_body');
+  if (!toList.length) return { error: 'to required' };
+  if (toList.length + ccList.length > MAX_RECIPIENTS) return { error: 'too_many_recipients' };
+  if ([...toList, ...ccList].some(a => !EMAIL_RE.test(a) || hasLineBreak(a))) return { error: 'invalid_address' };
+  if (typeof subject !== 'string' || !subject.trim() || subject.length > 300 || hasLineBreak(subject)) return { error: 'invalid_subject' };
+  if (typeof body !== 'string' || body.length > 20_000) return { error: 'invalid_body' };
   if (attachment != null && (typeof attachment !== 'object'
     || typeof attachment.html !== 'string' || attachment.html.length > 2_500_000
     || typeof attachment.filename !== 'string' || !attachment.filename.trim() || attachment.filename.length > 120)) {
-    return bad('invalid_attachment');
+    return { error: 'invalid_attachment' };
   }
+  return { to: toList, cc: ccList, subject, body, attachment: attachment ?? null };
+}
 
-  if (!(await requireMembership(userId, business_id))) {
-    return res.status(403).json({ success: false, message: 'forbidden' });
-  }
-  // Business sending account (287) wins: send from it after checking this
-  // member may send business email; else the member's own Gmail.
-  const senderId = await businessSenderId(business_id);
-  if (senderId && senderId !== userId && !(await canSendBusinessEmail(userId, business_id))) {
-    return res.status(403).json({ success: false, message: 'forbidden' });
-  }
-  const credsUserId = senderId ?? userId;
-  const creds = await loadCreds(credsUserId, business_id);
-  if (!creds || !gmailOn(creds)) return res.status(409).json({ success: false, message: 'gmail_not_connected' });
+/** Send from `credsUserId`'s Gmail in `businessId`. Returns the HTTP reply. */
+async function sendGmail(credsUserId: string, businessId: string, msg: SendBody): Promise<{ status: number; json: Record<string, unknown> }> {
+  const fail = (status: number, message: string) => ({ status, json: { success: false, message } });
+  const creds = await loadCreds(credsUserId, businessId);
+  if (!creds || !gmailOn(creds)) return fail(409, 'gmail_not_connected');
 
   const tok = await obtainAccessToken(creds);
-  if (!('token' in tok)) {
-    return res.status(tok.error === 'reconnect_required' ? 409 : 503).json({ success: false, message: tok.error });
-  }
+  if (!('token' in tok)) return fail(tok.error === 'reconnect_required' ? 409 : 503, tok.error);
   let from = creds.google_email ?? null;
   if (!from) {
     from = await fetchGoogleEmail(tok.token);
-    if (from) await saveGoogleEmail(credsUserId, business_id, tok.token);
+    if (from) await saveGoogleEmail(credsUserId, businessId, tok.token);
   }
-  if (!from) return res.status(503).json({ success: false, message: 'send_failed' });
+  if (!from) return fail(503, 'send_failed');
 
   // Display name = the business, so the client sees "Champion Built LLC <me@gmail.com>".
-  const { data: biz } = await supabase.from('businesses').select('name').eq('id', business_id).maybeSingle();
+  const { data: biz } = await supabase.from('businesses').select('name').eq('id', businessId).maybeSingle();
 
   let pdf: Buffer | null = null;
-  if (attachment) {
+  if (msg.attachment) {
     try {
-      pdf = await htmlToPdf(attachment.html);
+      pdf = await htmlToPdf(msg.attachment.html);
     } catch (e) {
       console.error('[send-email] pdf render failed', e);
-      return res.status(500).json({ success: false, message: 'pdf_failed' });
+      return fail(500, 'pdf_failed');
     }
   }
-  const filename = attachment ? (attachment.filename.toLowerCase().endsWith('.pdf') ? attachment.filename : `${attachment.filename}.pdf`) : '';
+  const a = msg.attachment;
+  const filename = a ? (a.filename.toLowerCase().endsWith('.pdf') ? a.filename : `${a.filename}.pdf`) : '';
   const raw = buildMime({
     from,
     fromName: (biz as { name?: string } | null)?.name ?? null,
-    to: toList,
-    cc: ccList,
-    subject: subject.trim(),
-    body,
+    to: msg.to,
+    cc: msg.cc,
+    subject: msg.subject.trim(),
+    body: msg.body,
     attachment: pdf ? { filename, content: pdf } : null,
   });
 
@@ -1140,10 +1133,53 @@ googleSyncRouter.post('/send-email', async (req: AuthRequest, res) => {
     console.error('[send-email] gmail send failed', gm?.status, detail.slice(0, 300));
     // 403 insufficient scope = the grant lost gmail.send → reconnect.
     const scopeGone = gm?.status === 403 && /insufficient/i.test(detail);
-    return res.status(scopeGone ? 409 : 502).json({ success: false, message: scopeGone ? 'gmail_not_connected' : 'send_failed' });
+    return fail(scopeGone ? 409 : 502, scopeGone ? 'gmail_not_connected' : 'send_failed');
   }
   const sent = (await gm.json().catch(() => ({}))) as { id?: string };
-  return res.json({ success: true, data: { messageId: sent.id ?? null, from } });
+  return { status: 200, json: { success: true, data: { messageId: sent.id ?? null, from } } };
+}
+
+googleSyncRouter.post('/send-email', async (req: AuthRequest, res) => {
+  const userId = req.user?.id;
+  if (!userId) return res.status(401).json({ success: false, message: 'Unauthenticated' });
+
+  const business_id = req.body?.business_id;
+  if (!business_id || typeof business_id !== 'string') return res.status(400).json({ success: false, message: 'business_id required' });
+  const msg = parseSendBody(req.body);
+  if ('error' in msg) return res.status(400).json({ success: false, message: msg.error });
+
+  if (!(await requireMembership(userId, business_id))) {
+    return res.status(403).json({ success: false, message: 'forbidden' });
+  }
+  // Business sending account (287) wins: send from it after checking this
+  // member may send business email; else the member's own Gmail.
+  const senderId = await businessSenderId(business_id);
+  if (senderId && senderId !== userId && !(await canSendBusinessEmail(userId, business_id))) {
+    return res.status(403).json({ success: false, message: 'forbidden' });
+  }
+  const r = await sendGmail(senderId ?? userId, business_id, msg);
+  return res.status(r.status).json(r.json);
+});
+
+/**
+ * Automatic payment reminders (migration 289). NOT behind `authenticate`: the
+ * web cron route calls it with the shared CRON_SECRET. Sends from the business
+ * sending account (287) when set, else from `sender_user_id` (the member who
+ * switched automatic reminders on), who must still belong to the business.
+ * Mounted at /api/v1/cron/gmail.
+ */
+export const gmailCronRouter = Router();
+gmailCronRouter.post('/send-email', async (req, res) => {
+  if (!cronOk(req, res)) return;
+  const { business_id, sender_user_id } = req.body ?? {};
+  if (!business_id || typeof business_id !== 'string') return res.status(400).json({ success: false, message: 'business_id required' });
+  const msg = parseSendBody(req.body);
+  if ('error' in msg) return res.status(400).json({ success: false, message: msg.error });
+  const senderId = (await businessSenderId(business_id))
+    ?? (typeof sender_user_id === 'string' && (await requireMembership(sender_user_id, business_id)) ? sender_user_id : null);
+  if (!senderId) return res.status(409).json({ success: false, message: 'gmail_not_connected' });
+  const r = await sendGmail(senderId, business_id, msg);
+  return res.status(r.status).json(r.json);
 });
 
 /**
