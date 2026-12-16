@@ -24,7 +24,7 @@ import { secureShareToken } from '@amixos/shared/lib/shareToken';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 60; // seconds; each run stops at TIME_BUDGET_MS to stay under it
 
 const BATCH = 10; // sends per run — PDF rendering takes a few seconds each
 const TIME_BUDGET_MS = 45_000;
