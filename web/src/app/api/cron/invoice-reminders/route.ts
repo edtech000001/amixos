@@ -45,6 +45,8 @@ const INVOICE_COLS =
   'id, invoice_number, status, due_date, total_amount, amount_paid, billed_through, auto_reminders, last_reminded_on, language, share_token, client_id, invoice_clients(client_id)';
 
 export async function POST(req: NextRequest) {
+  // Same as the API's cronOk: a missing env var is a setup error, not a bad caller.
+  if (!process.env.CRON_SECRET) return NextResponse.json({ error: 'CRON_SECRET not configured' }, { status: 500 });
   if (!secretOk(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const apiUrl = process.env.NEXT_PUBLIC_API_URL;
   if (!apiUrl) return NextResponse.json({ error: 'NEXT_PUBLIC_API_URL missing' }, { status: 500 });
