@@ -4,17 +4,23 @@
 // (migration 288). Web twin: web/src/components/settings/EmailTemplatesSection.tsx.
 
 import { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, TextInput } from 'react-native';
-import { ChevronDown, Mail, RotateCcw } from 'lucide-react-native';
+import { View, Text, Pressable, TextInput, ActivityIndicator } from 'react-native';
+import { ChevronDown, Mail, RotateCcw, Send } from 'lucide-react-native';
 import { useLang } from '@/lib/i18n/LangProvider';
 import { useThemeColors } from '@/lib/ThemeProvider';
 import { useApp } from '@/lib/AppContext';
 import { createSupabaseClient } from '@/lib/supabase';
 import { Button, Select } from '@amixos/shared/ui';
 import {
-  EMAIL_KINDS, EMAIL_KIND_TOKENS, customEmail, fetchEmailTemplates, standardEmail,
+  EMAIL_KINDS, EMAIL_KIND_TOKENS, customEmail, fetchEmailTemplates, sampleEmail, standardEmail,
   type EmailKind, type EmailTemplates,
 } from '@amixos/shared/lib/emailTemplates';
+
+import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
+import { fetchGmailSender, sendViaGmail } from '@amixos/shared/lib/gmailSend';
+import { todayLocalISO } from '@amixos/shared/lib/format';
+import { sampleAttachment } from '@amixos/shared/lib/sampleEmailDoc';
+import type { EstimateBusiness } from '@amixos/shared/lib/estimateDoc';
 
 type Draft = { subject: string; body: string; delivery: string };
 type Sel = { s: number; e: number } | null;
@@ -81,6 +87,31 @@ export function EmailTemplatesSection() {
     }
     setSaving(false);
     setMsg(error ? { text: t.saveError, error: true } : { text: t.saved, error: false });
+  };
+
+  // "Send me a test" — the draft with sample values, to the user's own Gmail.
+  const [testing, setTesting] = useState(false);
+  const sendTest = async (k: EmailKind) => {
+    if (!business || testing) return;
+    setTesting(true); setMsg(null);
+    const env = { apiBaseUrl: getApiBaseUrl(), getJwt };
+    const sender = await fetchGmailSender(env, business.id);
+    if (!sender?.gmailSend || !sender.googleEmail) {
+      setTesting(false);
+      setMsg({ text: t.testNeedGmail, error: true });
+      return;
+    }
+    const lang = locale === 'en' ? 'en' : 'es';
+    const today = todayLocalISO();
+    // Invoice / reminder emails: the delivery saved for invoices (the draft's only exists on the Invoice card).
+    const delivery = k === 'invoice' ? draft.delivery : business.invoice_email_delivery;
+    const { subject, body } = sampleEmail(k, draft, standardEmail(full, k), { business: business.name ?? '', lang, delivery, today });
+    const attachment = sampleAttachment(k, business as unknown as EstimateBusiness, { lang, delivery, today });
+    const r = await sendViaGmail(env, {
+      businessId: business.id, to: [sender.googleEmail], cc: [], subject: `[Test] ${subject}`, body, attachment,
+    });
+    setTesting(false);
+    setMsg(r.ok ? { text: t.testSent.replace('{{email}}', sender.googleEmail), error: false } : { text: t.testFailed, error: true });
   };
 
   const dirty = (k: EmailKind) => {
@@ -198,6 +229,12 @@ export function EmailTemplatesSection() {
                     </Button>
                   </View>
                 </View>
+                <Pressable onPress={() => void sendTest(k)} disabled={testing}
+                  className="flex-row items-center justify-center gap-1.5 rounded-xl border border-border py-3 active:opacity-70">
+                  {testing ? <ActivityIndicator size="small" color={c.muted} /> : <Send size={14} color={c.muted} />}
+                  <Text className="text-sm font-semibold text-muted">{t.testBtn}</Text>
+                </Pressable>
+                <Text className="text-xs text-faint">{t.testHint}</Text>
               </View>
             ) : null}
           </View>

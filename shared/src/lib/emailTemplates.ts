@@ -7,7 +7,7 @@
 // is run that select would fail and the app wouldn't load. It's read on demand
 // here instead, and a missing column simply means "no custom text".
 
-import { INVOICE_EMAIL_TOKENS } from './invoiceEmail';
+import { INVOICE_EMAIL_TOKENS, renderInvoiceEmail } from './invoiceEmail';
 import type { Dictionary } from '../i18n/dict';
 
 export type EmailKind = 'invoice' | 'reminder' | 'reminder_overdue' | 'proposal' | 'price_sheet' | 'policy';
@@ -84,4 +84,50 @@ export function standardEmail(d: Dictionary, kind: EmailKind): { subject: string
     case 'price_sheet': return { subject: d.dashboard.settings.priceSheet.emailSubject, body: d.dashboard.settings.priceSheet.emailBody };
     case 'policy': return { subject: d.dashboard.clients.detail.policy.subjectBoth, body: d.dashboard.clients.detail.policy.body };
   }
+}
+
+/** "Send me a test" in Ajustes → Correos: `kind`'s wording (the unsaved draft,
+ *  blank = standard) filled with SAMPLE values, so the user sees exactly what
+ *  a client gets. Invoice-style emails go through renderInvoiceEmail (aliases +
+ *  the link line dropped when the delivery has no link), like a real send. */
+export function sampleEmail(
+  kind: EmailKind,
+  draft: { subject: string; body: string },
+  std: { subject: string; body: string },
+  opts: { business: string; lang: 'es' | 'en'; delivery?: string | null; today: string },
+): { subject: string; body: string } {
+  const subjectTpl = draft.subject.trim() || std.subject;
+  const bodyTpl = draft.body.trim() || std.body;
+  const es = opts.lang === 'es';
+  if (kind === 'price_sheet' || kind === 'policy') {
+    const vars: Record<string, string> = {
+      name: es ? 'Ana' : 'Alex',
+      business: opts.business,
+      agent: es ? 'Ana' : 'Alex',
+      docs: 'COI',
+      details: es ? 'Cliente de ejemplo\n123 Calle Principal' : 'Sample Client\n123 Main St',
+    };
+    return { subject: fillTokens(subjectTpl, vars), body: fillTokens(bodyTpl, vars) };
+  }
+  const delivery = opts.delivery || 'pdf';
+  const includeLink = kind !== 'invoice' && kind !== 'reminder' && kind !== 'reminder_overdue'
+    ? true
+    : delivery === 'link' || delivery === 'both';
+  return renderInvoiceEmail({
+    subjectTemplate: subjectTpl,
+    bodyTemplate: bodyTpl,
+    defaultSubject: std.subject,
+    defaultBody: std.body,
+    vars: {
+      number: 'INV-1001',
+      link: includeLink ? 'https://amixos.com/factura/ejemplo' : '',
+      client: es ? 'Ana García' : 'Alex Smith',
+      firstName: es ? 'Ana' : 'Alex',
+      lastName: es ? 'García' : 'Smith',
+      company: es ? 'Empresa de Ejemplo' : 'Sample Company',
+      business: opts.business,
+      total: '$1,250.00',
+      dueDate: opts.today,
+    },
+  });
 }

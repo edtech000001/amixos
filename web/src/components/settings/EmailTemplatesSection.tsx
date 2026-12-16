@@ -6,15 +6,21 @@
 // Mobile twin: mobile/components/EmailTemplatesSection.tsx.
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Mail, RotateCcw, Save } from 'lucide-react';
+import { ChevronDown, Mail, RotateCcw, Save, Send } from 'lucide-react';
 import { createSupabaseClient } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
 import { useLang } from '@/i18n/LangProvider';
 import { Button } from '@/components/ui/Button';
 import {
-  EMAIL_KINDS, EMAIL_KIND_TOKENS, customEmail, fetchEmailTemplates, standardEmail,
+  EMAIL_KINDS, EMAIL_KIND_TOKENS, customEmail, fetchEmailTemplates, sampleEmail, standardEmail,
   type EmailKind, type EmailTemplates,
 } from '@amixos/shared/lib/emailTemplates';
+
+import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
+import { fetchGmailSender, sendViaGmail } from '@amixos/shared/lib/gmailSend';
+import { todayLocalISO } from '@amixos/shared/lib/format';
+import { sampleAttachment } from '@amixos/shared/lib/sampleEmailDoc';
+import type { EstimateBusiness } from '@amixos/shared/lib/estimateDoc';
 
 type Draft = { subject: string; body: string; delivery: string };
 
@@ -78,6 +84,31 @@ export function EmailTemplatesSection() {
     }
     setSaving(false);
     setMsg(error ? { text: t.saveError, error: true } : { text: t.saved, error: false });
+  };
+
+  // "Send me a test" — the draft with sample values, to the user's own Gmail.
+  const [testing, setTesting] = useState(false);
+  const sendTest = async (k: EmailKind) => {
+    if (!business || testing) return;
+    setTesting(true); setMsg(null);
+    const env = { apiBaseUrl: getApiBaseUrl(), getJwt };
+    const sender = await fetchGmailSender(env, business.id);
+    if (!sender?.gmailSend || !sender.googleEmail) {
+      setTesting(false);
+      setMsg({ text: t.testNeedGmail, error: true });
+      return;
+    }
+    const lang = locale === 'en' ? 'en' : 'es';
+    const today = todayLocalISO();
+    // Invoice / reminder emails: the delivery saved for invoices (the draft's only exists on the Invoice card).
+    const delivery = k === 'invoice' ? draft.delivery : business.invoice_email_delivery;
+    const { subject, body } = sampleEmail(k, draft, standardEmail(full, k), { business: business.name ?? '', lang, delivery, today });
+    const attachment = sampleAttachment(k, business as unknown as EstimateBusiness, { lang, delivery, today });
+    const r = await sendViaGmail(env, {
+      businessId: business.id, to: [sender.googleEmail], cc: [], subject: `[Test] ${subject}`, body, attachment,
+    });
+    setTesting(false);
+    setMsg(r.ok ? { text: t.testSent.replace('{{email}}', sender.googleEmail), error: false } : { text: t.testFailed, error: true });
   };
 
   const dirty = (k: EmailKind) => {
@@ -167,7 +198,11 @@ export function EmailTemplatesSection() {
                         <RotateCcw size={14} className="mr-1.5" /> {t.reset}
                       </Button>
                     ) : null}
+                    <Button variant="secondary" onClick={() => void sendTest(k)} loading={testing}>
+                      <Send size={14} className="mr-1.5" /> {t.testBtn}
+                    </Button>
                   </div>
+                  <p className="text-xs text-faint">{t.testHint}</p>
                 </div>
               ) : null}
             </div>

@@ -1743,6 +1743,8 @@ export type DashboardDict = {
       kinds: Record<'invoice' | 'reminder' | 'reminder_overdue' | 'proposal' | 'price_sheet' | 'policy', { name: string; hint: string }>;
       subjectLabel: string; bodyLabel: string; varsHint: string; policySubjectHint: string;
       custom: string; standard: string; reset: string; save: string; saved: string; saveError: string;
+      /** "Send me a test": the draft with sample values, to the user's own Gmail. */
+      testBtn: string; testSent: string; testNeedGmail: string; testFailed: string; testHint: string;
       /** Automatic payment-reminder emails (migration 289). */
       auto: {
         title: string; subtitle: string; enable: string;
@@ -5421,6 +5423,11 @@ export const dashboard: Record<Locale, DashboardDict> = {
         save: 'Guardar',
         saved: 'Guardado',
         saveError: 'No se pudo guardar. Intenta de nuevo.',
+        testBtn: 'Enviarme una prueba',
+        testSent: 'Prueba enviada a {{email}}.',
+        testNeedGmail: 'Conecta Gmail en Ajustes → Conexiones para enviarte una prueba.',
+        testFailed: 'No se pudo enviar la prueba.',
+        testHint: 'Usa datos de ejemplo y lo que está escrito arriba (aunque no lo hayas guardado). Factura y cotización incluyen un PDF de ejemplo con tu diseño.',
         auto: {
           title: 'Recordatorios automáticos',
           subtitle: 'Envía el correo de recordatorio de pago (factura vencida) por ti cuando una factura sigue sin pagarse. Usa tu mensaje de arriba y la forma de envío de tus facturas (PDF / enlace).',
@@ -9091,6 +9098,11 @@ export const dashboard: Record<Locale, DashboardDict> = {
         save: 'Save',
         saved: 'Saved',
         saveError: "Couldn't save. Try again.",
+        testBtn: 'Send me a test',
+        testSent: 'Test sent to {{email}}.',
+        testNeedGmail: 'Connect Gmail in Settings → Connections to send yourself a test.',
+        testFailed: "Couldn't send the test.",
+        testHint: "Uses sample details and what's typed above (even if not saved). Invoice and estimate emails include a sample PDF in your design.",
         auto: {
           title: 'Automatic reminders',
           subtitle: "Sends the payment-reminder (past due) email for you while an invoice stays unpaid. Uses your message above and your invoices' delivery (PDF / link).",
