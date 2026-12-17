@@ -711,7 +711,9 @@ export async function updateLineItemAt(
     i === idx
       // A hand-set rate no longer matches the auto-priced add-on breakdown, so
       // drop the stale "+add-on" note (unless the caller rebuilt it).
-      ? { ...li, description: opts.description, qty: opts.qty, rate: opts.rate, addonNote: opts.addonNote ?? null, priceBasis: opts.priceBasis ?? null, ...(opts.serviceDate !== undefined ? { service_date: opts.serviceDate } : {}), ...(li.job_id ? { edited: true } : {}) }
+      // Price untouched + no rebuilt note (price sheet not loaded yet) → keep it,
+      // or the fee bundled into "1 × total" loses its add-on and can't be toggled.
+      ? { ...li, description: opts.description, qty: opts.qty, rate: opts.rate, addonNote: opts.addonNote !== undefined ? opts.addonNote : (Number(li.qty) === opts.qty && Number(li.rate) === opts.rate ? li.addonNote ?? null : null), priceBasis: opts.priceBasis ?? null, ...(opts.serviceDate !== undefined ? { service_date: opts.serviceDate } : {}), ...(li.job_id ? { edited: true } : {}) }
       : li,
     );
     const jid = mapped[idx].job_id;
