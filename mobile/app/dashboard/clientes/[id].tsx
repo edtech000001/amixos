@@ -64,7 +64,7 @@ import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { useThemeColors } from '@/lib/ThemeProvider';
 import { SHEET_BACKDROP } from '@amixos/shared/ui/sheetBackdrop';
 import { useAppHref, useSectionBase } from '@/lib/sectionNav';
-import { ccContactEmails, mailtoHref } from '@amixos/shared/lib/clientRecipients';
+import { ccBoxes, ccContactEmails, mailtoHref, toggleCcBox } from '@amixos/shared/lib/clientRecipients';
 
 import { fetchAllById } from '@amixos/shared/lib/supabaseFetch';
 import { useSheetSides } from '@amixos/shared/ui/useSheetSides';
@@ -114,6 +114,8 @@ interface ClientContact {
   cc_on_invoices: boolean;
   /** Migration 284 — absent before it runs. */
   cc_invoices_only?: boolean;
+  /** Migration 290 — absent before it runs. */
+  cc_insurance?: boolean;
   receives_email: boolean;
   created_at: string;
 }
@@ -172,6 +174,8 @@ const EMPTY_CONTACT = {
   cc_on_invoices: false,
   cc_invoices_only: false,
   cc_only_was: false,
+  cc_insurance: false,
+  cc_insurance_was: false,
   receives_email: false,
 };
 
@@ -467,7 +471,7 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
               name: ct.name, role: ct.role, phone: ct.phone, email: ct.email,
               // Behaviour flags travel too, or a client who asked not to be
               // emailed starts receiving mail again in the destination business.
-              receives_email: ct.receives_email, cc_on_invoices: ct.cc_on_invoices, cc_invoices_only: ct.cc_invoices_only, is_primary: ct.is_primary,
+              receives_email: ct.receives_email, cc_on_invoices: ct.cc_on_invoices, cc_invoices_only: ct.cc_invoices_only, cc_insurance: ct.cc_insurance, is_primary: ct.is_primary,
             })), label: td.contactPeople }
           : undefined,
       );
@@ -516,8 +520,8 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
         ].filter(Boolean),
         phone: client.phone_cell || client.phone_office,
         // Where the agent should send the certificate: the client plus every
-        // contact flagged "CC on all emails" (e.g. their assistant).
-        email: [client.email_office || client.email_home, ...ccContactEmails(contacts, [client.email_office || client.email_home || ''])]
+        // contact CC'd on insurance (or all emails).
+        email: [client.email_office || client.email_home, ...ccContactEmails(contacts, [client.email_office || client.email_home || ''], 'insurance')]
           .filter(Boolean).join(', '),
       },
       t: {
@@ -663,6 +667,8 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
       cc_on_invoices: ct.cc_on_invoices,
       cc_invoices_only: !!ct.cc_invoices_only,
       cc_only_was: !!ct.cc_invoices_only,
+      cc_insurance: !!ct.cc_insurance,
+      cc_insurance_was: !!ct.cc_insurance,
       receives_email: ct.receives_email,
     });
     setContactModalOpen(true);
@@ -683,6 +689,10 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
       // before migration 284 for everyone else.
       ...(contactForm.cc_invoices_only || contactForm.cc_only_was
         ? { cc_invoices_only: contactForm.cc_invoices_only && contactForm.cc_on_invoices && !!contactForm.email.trim() }
+        : {}),
+      // Same for "Insurance" (migration 290).
+      ...(contactForm.cc_insurance || contactForm.cc_insurance_was
+        ? { cc_insurance: contactForm.cc_insurance && !!contactForm.email.trim() }
         : {}),
       // Both flags need an address to mean anything — storing them without one
       // would suppress the client's email and supply nothing in its place.
@@ -1233,6 +1243,11 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
                             <Text className="text-[10px] font-semibold text-primary">{ct.cc_invoices_only ? td.contactModal.ccBadgeInvoices : td.contactModal.ccBadge}</Text>
                           </View>
                         ) : null}
+                        {ccBoxes(ct).insurance && !ccBoxes(ct).all ? (
+                          <View className="px-1.5 py-0.5 rounded-full bg-primary/10">
+                            <Text className="text-[10px] font-semibold text-primary">{td.contactModal.ccBadgeInsurance}</Text>
+                          </View>
+                        ) : null}
                         {ct.receives_email ? (
                           <View className="px-1.5 py-0.5 rounded-full bg-emerald-500/10">
                             <Text className="text-[10px] font-semibold text-emerald-700">{td.contactModal.recipientBadge}</Text>
@@ -1584,16 +1599,16 @@ export function ClientDetail({ embeddedId, onClose, onEdit, onChanged }: { embed
                   <Star size={12} color={c.primary} fill="#4F46E5" />
                 </View>
               </View>
-              {/* CC this contact: Off · Invoices only · All emails (needs an email). */}
+              {/* CC this contact — checkboxes: Invoices · Insurance · All emails (needs an email). */}
               <View className="mt-1 gap-1.5">
                 <Text className={`text-sm ${contactForm.email.trim() ? 'text-ink' : 'text-faint'}`}>{td.contactModal.ccLabel}</Text>
                 <View className="flex-row self-start rounded-xl border border-border p-0.5" style={{ opacity: contactForm.email.trim() ? 1 : 0.5 }}>
-                  {([['off', td.contactModal.ccOff], ['invoices', td.contactModal.ccInvoicesOnly], ['all', td.contactModal.ccAllEmails]] as const).map(([mode, label]) => {
-                    const on = (!contactForm.cc_on_invoices ? 'off' : contactForm.cc_invoices_only ? 'invoices' : 'all') === mode;
+                  {([['invoices', td.contactModal.ccInvoices], ['insurance', td.contactModal.ccInsurance], ['all', td.contactModal.ccAllEmails]] as const).map(([box, label]) => {
+                    const on = ccBoxes(contactForm)[box];
                     return (
                       // Highlight via style, not swapped classNames (NativeWind toggle rule).
-                      <Pressable key={mode} disabled={!contactForm.email.trim()} accessibilityRole="radio" accessibilityState={{ selected: on }}
-                        onPress={() => setContactForm(f => ({ ...f, cc_on_invoices: mode !== 'off', cc_invoices_only: mode === 'invoices' }))}
+                      <Pressable key={box} disabled={!contactForm.email.trim()} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+                        onPress={() => setContactForm(f => ({ ...f, ...toggleCcBox(f, box) }))}
                         className="px-3 py-2 rounded-lg" style={{ backgroundColor: on ? c.primary : 'transparent' }}>
                         <Text className="text-sm" style={{ color: on ? '#fff' : c.muted, fontWeight: on ? '600' : '400' }}>{label}</Text>
                       </Pressable>

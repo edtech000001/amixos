@@ -24,14 +24,37 @@ export interface ClientRecipients {
 
 /** Which kind of email is being sent — decides whether "invoices only" CC
  *  contacts are copied. */
-export type EmailKind = 'invoice' | 'other';
+export type EmailKind = 'invoice' | 'insurance' | 'other';
+
+type CcFlags = { cc_on_invoices?: boolean | null; cc_invoices_only?: boolean | null; cc_insurance?: boolean | null };
 
 /** Is this contact copied on an email of this kind? */
-export function contactGetsCc(
-  c: { cc_on_invoices?: boolean | null; cc_invoices_only?: boolean | null },
-  kind: EmailKind,
-): boolean {
+export function contactGetsCc(c: CcFlags, kind: EmailKind): boolean {
+  if (kind === 'insurance' && c.cc_insurance) return true;
   return !!c.cc_on_invoices && (kind === 'invoice' || !c.cc_invoices_only);
+}
+
+/** The "CC this person on" checkboxes. Stored as cc_on_invoices (+ cc_invoices_only
+ *  = invoices but not other mail) and cc_insurance (migration 290). "All" implies both. */
+export type CcBox = 'invoices' | 'insurance' | 'all';
+
+export function ccBoxes(c: CcFlags): Record<CcBox, boolean> {
+  const all = !!c.cc_on_invoices && !c.cc_invoices_only;
+  return { all, invoices: !!c.cc_on_invoices, insurance: all || !!c.cc_insurance };
+}
+
+/** Flags after ticking/unticking one box. Unticking Invoices or Insurance while
+ *  "All" is on leaves the other one ticked. */
+export function toggleCcBox(c: CcFlags, box: CcBox): { cc_on_invoices: boolean; cc_invoices_only: boolean; cc_insurance: boolean } {
+  const b = ccBoxes(c);
+  const next = { ...b, [box]: !b[box] };
+  if (box === 'all') { next.invoices = next.all; next.insurance = next.all; }
+  else if (b.all) next.all = false;
+  return {
+    cc_on_invoices: next.all || next.invoices,
+    cc_invoices_only: !next.all && next.invoices,
+    cc_insurance: !next.all && next.insurance,
+  };
 }
 
 /** Trim, drop blanks, and de-duplicate case-insensitively while keeping the
@@ -180,15 +203,16 @@ export function joinRecipients(list: string[]): string {
   return list.join(',');
 }
 
-/** Emails of contacts CC'd on a general (non-invoice) email, minus any
+/** Emails of contacts CC'd on an email of `kind` (default general), minus any
  *  addresses already being written to (`exclude`). For screens that hold the
  *  contacts list — the client "Email" button. */
 export function ccContactEmails(
-  contacts: { email?: string | null; cc_on_invoices?: boolean | null; cc_invoices_only?: boolean | null }[] | null | undefined,
+  contacts: ({ email?: string | null } & CcFlags)[] | null | undefined,
   exclude: string[] = [],
+  kind: EmailKind = 'other',
 ): string[] {
   const ex = new Set(exclude.map(e => e.trim().toLowerCase()));
-  return cleanEmails((contacts ?? []).filter(c => contactGetsCc(c, 'other')).map(c => c.email))
+  return cleanEmails((contacts ?? []).filter(c => contactGetsCc(c, kind)).map(c => c.email))
     .filter(e => !ex.has(e.toLowerCase()));
 }
 

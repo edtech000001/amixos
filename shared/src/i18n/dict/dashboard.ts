@@ -730,8 +730,9 @@ export type DashboardDict = {
         primaryLabel: string;
         ccLabel: string;
         ccBadge: string;
-        ccOff: string;
-        ccInvoicesOnly: string;
+        ccInvoices: string;
+        ccInsurance: string;
+        ccBadgeInsurance: string;
         ccAllEmails: string;
         ccBadgeInvoices: string;
         recipientLabel: string;
@@ -4430,8 +4431,9 @@ export const dashboard: Record<Locale, DashboardDict> = {
           primaryLabel: 'Contacto principal',
           ccLabel: 'Copiar (CC) en',
           ccBadge: 'CC',
-          ccOff: 'No',
-          ccInvoicesOnly: 'Solo facturas',
+          ccInvoices: 'Facturas',
+          ccInsurance: 'Seguro',
+          ccBadgeInsurance: 'CC seguro',
           ccAllEmails: 'Todos los correos',
           ccBadgeInvoices: 'CC facturas',
           recipientLabel: 'Enviar correos aquí',
@@ -8108,8 +8110,9 @@ export const dashboard: Record<Locale, DashboardDict> = {
           primaryLabel: 'Primary contact',
           ccLabel: 'CC this person on',
           ccBadge: 'CC',
-          ccOff: 'Off',
-          ccInvoicesOnly: 'Invoices only',
+          ccInvoices: 'Invoices',
+          ccInsurance: 'Insurance',
+          ccBadgeInsurance: 'CC insurance',
           ccAllEmails: 'All emails',
           ccBadgeInvoices: 'CC invoices',
           recipientLabel: 'Send emails here',
