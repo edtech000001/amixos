@@ -1,5 +1,10 @@
 import { Stack } from 'expo-router';
 
+// A detail opened from outside the list (notification, dashboard…) gets the list
+// underneath, so its leave-pop (index > 0) works and the dock never brings a
+// stale detail back.
+export const unstable_settings = { initialRouteName: 'index' };
+
 /**
  * Per-section stack. Within the dashboard dock, this whole section is ONE tab;
  * inside it the list / detail / form push and pop normally. Because the Tabs
