@@ -379,7 +379,7 @@ export default function ImportClientsModal({ open, businessId, templates, locati
           let insertErr: { message?: string } | null = null;
           if (plan.toInsert.length) {
             ({ error: insertErr } = await supabase.from('client_contacts')
-              .insert(plan.toInsert.map(ct => ({ business_id: businessId, client_id: id, ...ct }))));
+              .insert(plan.toInsert.map(ct => ({ business_id: businessId, client_id: id, ...ct })), { defaultToNull: false }));
           }
           const oldIds = ((have ?? []) as { id: string }[]).map(r => r.id);
           const delRes = !insertErr && strategy === 'replace' && oldIds.length
@@ -403,8 +403,12 @@ export default function ImportClientsModal({ open, businessId, templates, locati
       await supabase.from('client_locations').insert(branchLinks.slice(i, i + 200));
     }
     // Best-effort contact recreation from the export column.
+    // defaultToNull: false — a flag only some contacts carry (cc_insurance…)
+    // must default to false on the rest, not null: one NOT NULL violation
+    // rejected the whole batch and every contact person was silently lost.
     for (let i = 0; i < contactRows.length; i += 200) {
-      await supabase.from('client_contacts').insert(contactRows.slice(i, i + 200));
+      const { error: ctErr } = await supabase.from('client_contacts').insert(contactRows.slice(i, i + 200), { defaultToNull: false });
+      if (ctErr) failedRows.push({ label: locale === 'en' ? 'Contact people' : 'Personas de contacto', reason: ctErr.message });
     }
     // Hand off to the banner provider — it owns throttling, persistence,
     // and auto-resume if the browser is closed mid-batch. Skip when Google
