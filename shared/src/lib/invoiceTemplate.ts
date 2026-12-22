@@ -887,10 +887,13 @@ export interface InvoiceViewModel {
     dueLabel: string;
     dueValue: string | null;
     headerNote: string | null;
+    /** Optional line under the number (price sheet: the customer's company). */
+    subNumber?: string | null;
   };
   billTo: { name: string; lines: string[] }[];
   columns: InvoiceColumns;
-  items: { description: string; qty: string; rate: string; total: string }[];
+  /** `heading` = a full-width section row (price sheet categories), not a line. */
+  items: { description: string; qty: string; rate: string; total: string; heading?: boolean }[];
   totals: { subtotal: string; taxLabel: string | null; taxValue: string | null; total: string };
   customFields: { label: string; value: string; key?: string }[];
   notes: string | null;
@@ -1329,9 +1332,19 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
         </div>`
       : '';
   const meta = (cls: string) => `
-    <div class="inv-metaline ${cls}"><span>${escapeHtml(h.issueLabel)}:</span> ${escapeHtml(h.issueValue)}</div>
+    ${h.issueValue ? `<div class="inv-metaline ${cls}"><span>${escapeHtml(h.issueLabel)}:</span> ${escapeHtml(h.issueValue)}</div>` : ''}
     ${h.dueValue ? `<div class="inv-metaline ${cls}"><span>${escapeHtml(h.dueLabel)}:</span> ${escapeHtml(h.dueValue)}</div>` : ''}`;
 
+  // Second line under the number, styled like it (same class → same color on
+  // dark bands); inline layouts append it after a dot instead.
+  const subDiv = (cls: string) => (h.subNumber ? `<div class="${cls} inv-subnum">${escapeHtml(h.subNumber)}</div>` : '');
+  // Issue / due for the one-line layouts; an empty issue date (price sheet
+  // with the date switched off) drops out instead of leaving a stray dot.
+  const dateBits = [
+    h.issueValue ? `${escapeHtml(h.issueLabel)} ${escapeHtml(h.issueValue)}` : '',
+    h.dueValue ? `${escapeHtml(h.dueLabel)} ${escapeHtml(h.dueValue)}` : '',
+  ].filter(Boolean);
+  const subInline = h.subNumber ? ` · ${escapeHtml(h.subNumber)}` : '';
   const headerByArchetype = (): string => {
     switch (vm.archetype) {
       case 'band':
@@ -1344,7 +1357,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       </div>
       <div class="inv-meta">
         <div class="inv-title onacc">${escapeHtml(h.invoiceTitle)}</div>
-        <div class="inv-number onacc">${escapeHtml(h.invoiceNumber)}</div>
+        <div class="inv-number onacc">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-number onacc')}
         ${meta('onacc-sub')}
       </div>
     </div>`;
@@ -1355,7 +1368,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       <div class="inv-bizname">${escapeHtml(h.businessName)}</div>
       ${bizLines('inv-bizline')}
       <div class="inv-title-c">${escapeHtml(h.invoiceTitle)}</div>
-      <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>
+      <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-number')}
       <div class="inv-meta-c">${meta('')}</div>
     </div>`;
       case 'sidebar':
@@ -1368,7 +1381,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       </div>
       <div class="inv-side-main">
         <div class="inv-title">${escapeHtml(h.invoiceTitle)}</div>
-        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>
+        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-number')}
         ${meta('')}
       </div>
     </div>`;
@@ -1381,7 +1394,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       </div>
       <div class="inv-accent-rule"></div>
       <div class="inv-title-min">${escapeHtml(h.invoiceTitle)}</div>
-      <div class="inv-min-meta">${escapeHtml(h.invoiceNumber)} · ${escapeHtml(h.issueLabel)} ${escapeHtml(h.issueValue)}${h.dueValue ? ` · ${escapeHtml(h.dueLabel)} ${escapeHtml(h.dueValue)}` : ''}</div>
+      <div class="inv-min-meta">${[escapeHtml(h.invoiceNumber) + subInline, ...dateBits].join(' · ')}</div>
     </div>`;
       case 'leftbar':
         return `
@@ -1395,7 +1408,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
         </div>
         <div class="inv-meta">
           <div class="inv-title">${escapeHtml(h.invoiceTitle)}</div>
-          <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>
+          <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-number')}
           ${meta('')}
         </div>
       </div>
@@ -1410,7 +1423,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       </div>
       <div class="inv-split-panel">
         <div class="inv-title">${escapeHtml(h.invoiceTitle)}</div>
-        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>
+        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-number')}
         ${meta('')}
       </div>
     </div>`;
@@ -1425,7 +1438,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       <div class="inv-stamp-right">
         <div class="inv-stamp-chip">
           <div class="inv-stamp-title">${escapeHtml(h.invoiceTitle)}</div>
-          <div class="inv-stamp-num">${escapeHtml(h.invoiceNumber)}</div>
+          <div class="inv-stamp-num">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-stamp-num')}
         </div>
         <div class="inv-stamp-dates">${meta('')}</div>
       </div>
@@ -1440,7 +1453,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       </div>
       <div class="inv-hero-right">
         <div class="inv-hero-word">${escapeHtml(h.invoiceTitle)}</div>
-        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>
+        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-number')}
         ${meta('')}
         ${heroBillToHtml}
       </div>
@@ -1458,8 +1471,8 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       </div>
       <div class="inv-wordmark-rule"></div>
       <div class="inv-wordmark-meta">
-        <span>${escapeHtml(h.invoiceNumber)}</span>
-        <span>${escapeHtml(h.issueLabel)} ${escapeHtml(h.issueValue)}${h.dueValue ? ` · ${escapeHtml(h.dueLabel)} ${escapeHtml(h.dueValue)}` : ''}</span>
+        <span>${escapeHtml(h.invoiceNumber)}${subInline}</span>
+        <span>${dateBits.join(' · ')}</span>
       </div>
     </div>`;
       case 'panel':
@@ -1472,7 +1485,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       </div>
       <div class="inv-panel-right">
         <div class="inv-panel-title onacc">${escapeHtml(h.invoiceTitle)}</div>
-        <div class="inv-number onacc">${escapeHtml(h.invoiceNumber)}</div>
+        <div class="inv-number onacc">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-number onacc')}
         ${meta('onacc-sub')}
       </div>
     </div>`;
@@ -1481,8 +1494,8 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
     <div class="inv-elegant">
       <div class="inv-elegant-left">
         <div class="inv-elegant-title">${escapeHtml(h.invoiceTitle)}</div>
-        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>
-        <div class="inv-elegant-dates">${escapeHtml(h.issueLabel)} ${escapeHtml(h.issueValue)}${h.dueValue ? `  ·  ${escapeHtml(h.dueLabel)} ${escapeHtml(h.dueValue)}` : ''}</div>
+        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-number')}
+        <div class="inv-elegant-dates">${dateBits.join('  ·  ')}</div>
       </div>
       <div class="inv-elegant-badge">
         ${logoTag('inv-elegant-logo')}
@@ -1494,7 +1507,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
     <div class="inv-titleleft">
       <div class="inv-titleleft-main">
         <div class="inv-title-tl">${escapeHtml(h.invoiceTitle)}</div>
-        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>
+        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-number')}
         ${meta('')}
       </div>
       <div class="inv-titleleft-logo">
@@ -1508,7 +1521,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
     <div class="inv-bandcenter">
       ${logoTag('inv-logo-c')}
       <div class="inv-bandcenter-band">${escapeHtml(h.invoiceTitle)}</div>
-      <div class="inv-bandcenter-meta">${escapeHtml(h.invoiceNumber)} · ${escapeHtml(h.issueLabel)} ${escapeHtml(h.issueValue)}${h.dueValue ? ` · ${escapeHtml(h.dueLabel)} ${escapeHtml(h.dueValue)}` : ''}</div>
+      <div class="inv-bandcenter-meta">${[escapeHtml(h.invoiceNumber) + subInline, ...dateBits].join(' · ')}</div>
     </div>`;
       default: // classic
         return `
@@ -1520,7 +1533,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       </div>
       <div class="inv-meta">
         <div class="inv-title">${escapeHtml(h.invoiceTitle)}</div>
-        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>
+        <div class="inv-number">${escapeHtml(h.invoiceNumber)}</div>${subDiv('inv-number')}
         ${meta('')}
       </div>
     </div>`;
@@ -1560,7 +1573,9 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
       <tbody>
         ${vm.items
           .map(
-            it => `<tr>
+            it => it.heading
+              ? `<tr class="inv-group"><td class="ta-l" colspan="${1 + (cols.qty ? 1 : 0) + (cols.rate ? 1 : 0) + (cols.total ? 1 : 0)}">${escapeHtml(it.description)}</td></tr>`
+              : `<tr>
               <td class="ta-l">${escapeHtml(it.description)}</td>
               ${cols.qty ? `<td class="ta-c">${escapeHtml(it.qty)}</td>` : ''}
               ${cols.rate ? `<td class="ta-r">${escapeHtml(it.rate)}</td>` : ''}
@@ -1775,6 +1790,7 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
     .inv-meta { text-align: right; }
     .inv-title { text-transform: uppercase; letter-spacing: 0.08em; color: ${accent}; font-weight: 700; font-size: ${st.fontPx + 6}px; }
     .inv-number { font-weight: 600; margin-top: 2px; }
+    .inv-subnum { margin-top: 1px; }
     .arch-centered .inv-number, .arch-titleLeft .inv-number { color: #6b7280; font-size: ${st.fontPx - 2}px; }
     .arch-elegant .inv-number { color: #6b7280; font-size: ${st.fontPx - 2}px; font-weight: 400; }
     .arch-hero .inv-number { margin-top: 6px; }
@@ -1862,7 +1878,8 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
     .inv-bandcenter-band { background: ${accent}; color: ${onAcc}; text-transform: uppercase; letter-spacing: 0.3em; font-weight: 700; font-size: ${st.fontPx + 6}px; padding: 10px 0; margin: 8px 0; }
     .inv-bandcenter-meta { color: #6b7280; font-size: ${st.fontPx - 2}px; }
     /* — page / decoration / footer bar — */
-    .inv-page { position: relative; overflow: hidden; }
+    /* clip, not hidden: hidden makes a scroll container, which stops aspect-ratio growing past one page on screen (long sheets were cut off). */
+    .inv-page { position: relative; overflow: clip; }
     .inv-page.full { display: flex; flex-direction: column; aspect-ratio: 8.5 / 11; }
     .inv-page.full .inv-doc { flex: 1 0 auto; display: flex; flex-direction: column; }
     /* Anchor the closing footer group (payment instructions + tagline) to the
@@ -1892,6 +1909,8 @@ export function buildInvoiceHtml(vm: InvoiceViewModel): string {
     .inv-table tbody td.ta-c, .inv-table tbody td.ta-r { color: #6b7280; }
     .inv-table tbody td.strong { color: #111827; }
     .inv-table tr { break-inside: avoid; }
+    .inv-table tr.inv-group { break-after: avoid; }
+    .inv-table tr.inv-group td { padding-top: ${Math.round(st.fontPx * 1.1)}px; font-size: ${st.fontPx - 2}px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: ${accent}; border-bottom: 1.5px solid ${accent}; }
     .inv-table thead { display: table-header-group; }
     .ta-l { text-align: left; } .ta-c { text-align: center; } .ta-r { text-align: right; }
     .strong { font-weight: 600; color: #111827; }

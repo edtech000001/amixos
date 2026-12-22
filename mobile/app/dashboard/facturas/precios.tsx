@@ -37,11 +37,13 @@ import { rowToPriceSheetItem, type PriceSheetItem, type PriceSheetRow } from '@a
 import {
   normalizePriceSheetTemplate,
   orderCategories,
-  PRICE_SHEET_DESIGNS,
-  type PriceSheetDesign,
+  type PriceSheetLayout,
   type PriceSheetTemplateConfig,
 } from '@amixos/shared/lib/priceSheetTemplate';
-import { buildPriceSheetHtml } from '@amixos/shared/lib/priceSheetHtml';
+import { Toggle } from '@amixos/shared/ui/Toggle';
+import { AutoGrowTextInput } from '@/components/AutoGrowTextInput';
+import { INVOICE_PRESET_IDS } from '@amixos/shared/lib/invoiceTemplate';
+import { buildPriceSheetHtml, withScreenMargin } from '@amixos/shared/lib/priceSheetHtml';
 import { SHEET_BACKDROP } from '@amixos/shared/ui/sheetBackdrop';
 import { priceSyncTargets, fetchAutosyncLinks, setPriceAutosync, type PriceAutosyncLink } from '@amixos/shared/lib/priceSheetSync';
 import { useAuthStore } from '@/lib/auth/store';
@@ -103,12 +105,18 @@ export default function FacturasPreciosPage() {
   // Customize (design + accent + section order) — persisted business-wide,
   // same businesses.price_sheet_template the web generator uses.
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [draftDesign, setDraftDesign] = useState<PriceSheetDesign>('classic');
+  const [draftLayout, setDraftLayout] = useState<PriceSheetLayout>('invoice');
+  const [draftAccent, setDraftAccent] = useState<string | null>(null);
   const [draftOrder, setDraftOrder] = useState<string[]>([]);
   // Exclusions, not inclusions: a category or price added later prints by
   // default. An inclusion list would silently drop everything new.
   const [draftHiddenCats, setDraftHiddenCats] = useState<string[]>([]);
   const [draftHiddenItems, setDraftHiddenItems] = useState<string[]>([]);
+  // "Show on sheet" options — live like the exclusions; Save makes them the default.
+  type ShowOpts = Pick<PriceSheetTemplateConfig, 'showCompany' | 'showContact' | 'showDate' | 'showValid' | 'validDays' | 'footerNote'>;
+  const pickShow = (cfg: PriceSheetTemplateConfig): ShowOpts =>
+    ({ showCompany: cfg.showCompany, showContact: cfg.showContact, showDate: cfg.showDate, showValid: cfg.showValid, validDays: cfg.validDays, footerNote: cfg.footerNote });
+  const [draftShow, setDraftShow] = useState<ShowOpts>(() => pickShow(normalizePriceSheetTemplate(null)));
   const [expandedCat, setExpandedCat] = useState<string | null>(null);
   const [savingTpl, setSavingTpl] = useState(false);
   const [emailPickOpen, setEmailPickOpen] = useState(false);
@@ -141,6 +149,7 @@ export default function FacturasPreciosPage() {
     if (!genOpen || !template) return;
     setDraftHiddenCats(template.hiddenCategories);
     setDraftHiddenItems(template.hiddenItemIds);
+    setDraftShow(pickShow(template));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [genOpen]);
 
@@ -172,6 +181,7 @@ export default function FacturasPreciosPage() {
       // hidden" and quietly ignore the saved default.
       setDraftHiddenCats(tpl0.hiddenCategories);
       setDraftHiddenItems(tpl0.hiddenItemIds);
+      setDraftShow(pickShow(tpl0));
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business?.id, genOpen]);
@@ -204,12 +214,17 @@ export default function FacturasPreciosPage() {
   const sectionKeys = useMemo(() => {
     const keys = new Set<string>();
     items.forEach(i => keys.add(i.isAddon ? ADDONS : ((i.category ?? '').trim() || UNCAT)));
-    return orderCategories(Array.from(keys), template?.categoryOrder ?? [], UNCAT).filter(k => k !== UNCAT);
+    return orderCategories(Array.from(keys), template?.categoryOrder ?? [], UNCAT, ADDONS).filter(k => k !== UNCAT);
   }, [items, template]);
 
+  // Customize is two pages (mirrors web): 1 = design (template + color),
+  // 2 = sheet options (what shows + section order) and Save.
+  const [customizeStep, setCustomizeStep] = useState<1 | 2>(1);
   const openCustomize = () => {
+    setCustomizeStep(1);
     const tpl = template ?? normalizePriceSheetTemplate(null);
-    setDraftDesign(tpl.design);
+    setDraftLayout(tpl.layout);
+    setDraftAccent(tpl.accentOverride);
     setDraftOrder(sectionKeys);
     // Exclusions are deliberately NOT re-seeded here — they are live state
     // now, and resetting them on every reopen would discard the choice just
@@ -235,11 +250,13 @@ export default function FacturasPreciosPage() {
   const sameSet = (a: string[], b: string[]) =>
     a.length === b.length && a.every(x => b.includes(x));
   const templateDirty = !!template && (
-    draftDesign !== template.design ||
+    draftLayout !== template.layout ||
+    draftAccent !== template.accentOverride ||
     draftOrder.length !== template.categoryOrder.length ||
     draftOrder.some((k, i) => k !== template.categoryOrder[i]) ||
     !sameSet(draftHiddenCats, template.hiddenCategories) ||
-    !sameSet(draftHiddenItems, template.hiddenItemIds)
+    !sameSet(draftHiddenItems, template.hiddenItemIds) ||
+    JSON.stringify(draftShow) !== JSON.stringify(pickShow(template))
   );
 
   /** First address this client actually accepts mail at, or null. */
@@ -263,12 +280,12 @@ export default function FacturasPreciosPage() {
     if (!business) return;
     setSavingTpl(true);
     const cfg: PriceSheetTemplateConfig = {
-      design: draftDesign,
-      // Preserved as stored; the picker is gone and the invoice theme rules.
-      accentColor: template.accentColor ?? '#4F46E5',
+      layout: draftLayout,
+      accentOverride: draftAccent,
       categoryOrder: draftOrder,
       hiddenCategories: draftHiddenCats,
       hiddenItemIds: draftHiddenItems,
+      ...draftShow,
     };
     const { error } = await supabase.from('businesses').update({ price_sheet_template: cfg }).eq('id', business.id);
     if (!error) {
@@ -280,7 +297,11 @@ export default function FacturasPreciosPage() {
 
   /** Renders the sheet to a PDF and returns its file URI. Shared by Print and
    *  Email so the two can never drift into producing different documents. */
-  const buildHtml = (forClient: ClientLite | null): string | null => {
+  const buildHtml = (
+    forClient: ClientLite | null,
+    // Unsaved layout/accent picks — the Customize live preview.
+    look?: { layout: PriceSheetLayout; accentOverride: string | null },
+  ): string | null => {
     if (!business || !biz) return null;
     const ctx = forClient
       ? { state: forClient.state ?? null, clientId: forClient.id }
@@ -302,6 +323,8 @@ export default function FacturasPreciosPage() {
       // section for every client forever.
       template: {
         ...(template ?? normalizePriceSheetTemplate(b.price_sheet_template)),
+        ...(look ?? {}),
+        ...draftShow,
         hiddenCategories: draftHiddenCats,
         hiddenItemIds: draftHiddenItems,
       },
@@ -317,8 +340,13 @@ export default function FacturasPreciosPage() {
         uncategorized: t.uncategorized,
       },
       stateLabel: ctx.state ? usStateName(ctx.state, locale) : t.allStatesLabel,
-      preparedFor: forClient ? clientName(forClient) : null,
+      // Company (else the person) under the state; the person for "Prepared for".
+      customer: forClient ? (() => {
+        const person = `${forClient.first_name ?? ''} ${forClient.last_name ?? ''}`.trim();
+        return { company: forClient.company?.trim() || person || null, contact: person || null };
+      })() : null,
       todayStr: formatDateLong(new Date(), locale),
+      lang: locale === 'en' ? 'en' : 'es',
     });
     return html;
   };
@@ -617,21 +645,112 @@ export default function FacturasPreciosPage() {
               </Pressable>
               {customizeOpen ? (
                 <View className="mt-3 gap-4">
+                  {customizeStep === 1 ? (<>
+                  {/* Color first — the quickest change; templates + preview below. */}
                   <View>
-                    <Text className="text-sm font-semibold text-ink mb-2">{t.designLabel}</Text>
-                    <View className="flex-row flex-wrap gap-2">
-                      {PRICE_SHEET_DESIGNS.map(d => (
-                        <Pressable key={d} onPress={() => setDraftDesign(d)}
-                          className={`px-3 py-1.5 rounded-full border ${draftDesign === d ? 'bg-primary border-primary' : 'bg-card border-border'}`}>
-                          <Text className={`text-xs font-medium ${draftDesign === d ? 'text-white' : 'text-ink'}`}>
-                            {d === 'classic' ? t.designClassic : d === 'cards' ? t.designCards : d === 'bold' ? t.designBold : d === 'elegant' ? t.designElegant : t.designMinimal}
-                          </Text>
-                        </Pressable>
-                      ))}
+                    <Text className="text-sm font-semibold text-ink mb-2">{t.accentLabel}</Text>
+                    <View className="flex-row flex-wrap items-center gap-2.5">
+                      {[null, '#1F2937', '#4F46E5', '#1D4ED8', '#0EA5E9', '#059669', '#5F7A6B', '#D97706', '#DC2626', '#7C3AED', '#8A7E66'].map(col => {
+                        const on = draftAccent === col;
+                        return (
+                          <Pressable key={col ?? 'none'} onPress={() => setDraftAccent(col)}
+                            accessibilityLabel={col ?? t.accentFromLayout} accessibilityState={{ selected: on }}
+                            style={{
+                              width: 30, height: 30, borderRadius: 15,
+                              backgroundColor: col ?? c.card,
+                              borderWidth: on ? 3 : 1, borderColor: on ? c.primary : c.border,
+                              alignItems: 'center', justifyContent: 'center',
+                            }}>
+                            {col ? null : <Text style={{ fontSize: 10, color: c.muted }}>A</Text>}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    {draftAccent ? null : <Text className="text-xs text-faint mt-1.5">{t.accentFromLayout}</Text>}
+                    {draftLayout === 'invoice' ? <Text className="text-xs text-faint mt-1">{t.accentInvoiceNote}</Text> : null}
+                  </View>
+                  {/* Layout — "Match my invoice" or any invoice template; the
+                      preview below is the real sheet with the unsaved picks. */}
+                  <View>
+                    <Text className="text-sm font-semibold text-ink mb-1">{t.designLabel}</Text>
+                    <Text className="text-xs text-faint mb-2">{t.layoutHint}</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                      {(['invoice', ...INVOICE_PRESET_IDS] as PriceSheetLayout[]).map(id => {
+                        const on = draftLayout === id;
+                        return (
+                          // Highlight via style, not swapped classNames (NativeWind toggle rule).
+                          <Pressable key={id} onPress={() => setDraftLayout(id)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                            className="px-3 py-2 rounded-full border"
+                            style={{ backgroundColor: on ? c.primary : c.card, borderColor: on ? c.primary : c.border }}>
+                            <Text className="text-xs font-medium" style={{ color: on ? '#fff' : c.ink }}>
+                              {id === 'invoice' ? t.matchInvoice : full.dashboard.settings.invoices.design.presets[id]}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                    <View className="mt-3 rounded-xl overflow-hidden border border-border-soft" style={{ height: 380, backgroundColor: '#fff' }}>
+                      <WebView
+                        originWhitelist={['*']}
+                        source={{ html: withScreenMargin(buildHtml(null, { layout: draftLayout, accentOverride: draftAccent }) ?? '') }}
+                        scrollEnabled
+                      />
                     </View>
                   </View>
-                  {/* The accent swatches used to live here — accent now comes
-                      from the INVOICE theme so every document matches. */}
+                  <PressableScale key="next" scaleTo={0.97} onPress={() => setCustomizeStep(2)}
+                    className="py-3 rounded-2xl items-center bg-primary active:opacity-80">
+                    <Text className="text-sm font-semibold text-white">{full.common.buttons.next}</Text>
+                  </PressableScale>
+                  </>) : (<>
+                  {/* Show on sheet */}
+                  <View className="gap-2.5">
+                    <Text className="text-sm font-semibold text-ink">{t.showLabel}</Text>
+                    {([
+                      ['showCompany', t.showCompany],
+                      ['showContact', t.showContact],
+                      ['showDate', t.showDate],
+                    ] as const).map(([key, label]) => (
+                      <View key={key} className="flex-row items-center gap-3">
+                        <Toggle value={draftShow[key]} onValueChange={v => setDraftShow(d => ({ ...d, [key]: v }))} />
+                        <Text className="text-sm text-ink flex-1">{label}</Text>
+                      </View>
+                    ))}
+                  </View>
+                  {/* Price valid date — its own section: switch on, then the days. */}
+                  <View className="gap-2">
+                    <View className="flex-row items-center gap-3">
+                      <Toggle value={draftShow.showValid} onValueChange={v => setDraftShow(d => ({ ...d, showValid: v }))} />
+                      <Text className="text-sm font-semibold text-ink flex-1">{t.validEnable}</Text>
+                    </View>
+                    {draftShow.showValid ? (
+                      <View className="flex-row items-center gap-2">
+                        <Text className="text-sm text-ink">{t.validFor}</Text>
+                        <TextInput
+                          value={draftShow.validDays ? String(draftShow.validDays) : ''}
+                          onChangeText={v => setDraftShow(d => ({ ...d, validDays: Math.min(3650, parseInt(v.replace(/\D/g, ''), 10) || 0) }))}
+                          keyboardType="number-pad"
+                          maxLength={4}
+                          className="w-20 rounded-xl border border-border bg-card px-3 py-2 text-ink"
+                          style={{ fontSize: 14 }}
+                        />
+                        <Text className="text-sm text-ink">{t.validDaysUnit}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View className="gap-2.5">
+                    <Text className="text-sm text-ink mt-1">{t.footerNoteLabel}</Text>
+                    <AutoGrowTextInput
+                      value={draftShow.footerNote}
+                      onChangeText={v => setDraftShow(d => ({ ...d, footerNote: v }))}
+                      maxLength={1000}
+                      minHeight={90}
+                      maxHeight={200}
+                      placeholder={t.footerNotePlaceholder}
+                      placeholderTextColor={c.faint}
+                      className="rounded-2xl border border-border bg-card px-4 py-3 text-ink"
+                      style={{ fontSize: 16 }}
+                    />
+                  </View>
                   {draftOrder.length > 0 ? (
                     <View>
                       <Text className="text-sm font-semibold text-ink mb-1">{t.sectionOrderLabel}</Text>
@@ -704,12 +823,19 @@ export default function FacturasPreciosPage() {
                       </View>
                     </View>
                   ) : null}
-                  <PressableScale scaleTo={0.97} onPress={saveCustomize} disabled={savingTpl || !templateDirty}
-                    className={`py-3 rounded-2xl items-center ${templateDirty ? 'bg-primary active:opacity-80' : 'bg-border-soft'} disabled:opacity-50`}>
-                    {savingTpl ? <ActivityIndicator color={c.white} /> : (
-                      <Text className={`text-sm font-semibold ${templateDirty ? 'text-white' : 'text-faint'}`}>{t.saveBtn}</Text>
-                    )}
-                  </PressableScale>
+                  <View className="flex-row gap-2">
+                    <Pressable onPress={() => setCustomizeStep(1)}
+                      className="px-5 py-3 rounded-2xl items-center border border-border active:opacity-80">
+                      <Text className="text-sm font-semibold text-ink">{full.common.buttons.back}</Text>
+                    </Pressable>
+                    <PressableScale scaleTo={0.97} onPress={saveCustomize} disabled={savingTpl || !templateDirty}
+                      className={`flex-1 py-3 rounded-2xl items-center ${templateDirty ? 'bg-primary active:opacity-80' : 'bg-border-soft'} disabled:opacity-50`}>
+                      {savingTpl ? <ActivityIndicator color={c.white} /> : (
+                        <Text className={`text-sm font-semibold ${templateDirty ? 'text-white' : 'text-faint'}`}>{t.saveBtn}</Text>
+                      )}
+                    </PressableScale>
+                  </View>
+                  </>)}
                 </View>
               ) : null}
 

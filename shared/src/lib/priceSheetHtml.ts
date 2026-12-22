@@ -1,29 +1,26 @@
-// Standalone HTML for the client-facing price sheet. Used by mobile (expo-print
-// → PDF → share/email) and by web's print path, so all three surfaces render one
-// document. Pricing resolves through applicableRate (client > state > base),
-// identical to web/autoprice.
+// Standalone HTML for the client-facing price sheet — web preview, web print,
+// Gmail PDF and mobile PDF all render this one document. Pricing resolves
+// through applicableRate (client > state > base), identical to autoprice.
 //
-// THE CHROME COMES FROM THE INVOICE THEME. Logo, font, accent and density are
-// read from businesses.invoice_template rather than configured separately: the
-// owner already chose how their documents look, and a price sheet that arrives
-// styled like a different company is worse than one that matches. Asking them
-// to configure a second identity is asking twice.
-//
-// `design` on the price-sheet template therefore controls only ONE thing: how
-// the price rows are laid out. It used to control nothing at all — this builder
-// never read it, so the five pills were stored, shown in web's preview, and
-// silently ignored by every generated document.
+// It is drawn BY THE INVOICE THEME ENGINE (buildInvoiceHtml): same header
+// layouts, fonts, logo, table header fills, footer strip and decorations as the
+// invoice. Categories become section rows in the items table, the price sits in
+// the right-hand column, and the invoice-only blocks (totals, payment, notes,
+// custom fields) are switched off. The price-sheet template picks the layout:
+// 'invoice' = follow the invoice design, or any invoice preset on its own.
 
 import { applicableRate, type PriceSheetItem, type RateContext } from './priceSheet';
-import { normalizePriceSheetTemplate, orderCategories, type PriceSheetDesign } from './priceSheetTemplate';
-import { resolveConfig, styleTokens } from './invoiceTemplate';
+import { normalizePriceSheetTemplate, orderCategories } from './priceSheetTemplate';
+import { formatDateLong } from './format';
+import {
+  applyPreset, buildInvoiceHtml, buildInvoiceViewModel, resolveConfig,
+  type InvoiceLang, type InvoiceSectionId, type InvoiceTemplateConfig,
+} from './invoiceTemplate';
 
 const UNCAT = '__uncategorized__';
 const ADDONS = '__additional_charges__';
-
-function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+// Notes stays: it carries the sheet's bottom note (template.footerNote).
+const INVOICE_ONLY: InvoiceSectionId[] = ['totals', 'customFields', 'paymentInstructions'];
 
 export interface PriceSheetHtmlLabels {
   sheetTitle: string;
@@ -34,31 +31,54 @@ export interface PriceSheetHtmlLabels {
   uncategorized: string;
 }
 
+/** The invoice-engine config a price sheet renders with: the invoice design or
+ *  the chosen layout (keeping the business's logo settings), its own accent if
+ *  set, flow layout, and only header / prepared-for / prices / footer. */
+export function priceSheetThemeConfig(template: unknown, invoiceTemplate: unknown): InvoiceTemplateConfig {
+  const tpl = normalizePriceSheetTemplate(template);
+  const inv = resolveConfig(null, invoiceTemplate ?? null);
+  const base = tpl.layout === 'invoice'
+    ? inv
+    : { ...applyPreset(tpl.layout, inv), showLogo: inv.showLogo, logoSize: inv.logoSize, logoPx: inv.logoPx };
+  return {
+    ...base,
+    // "Match my invoice" is the invoice exactly — the price-sheet color only
+    // recolors the other templates.
+    accentColor: tpl.layout === 'invoice' ? base.accentColor : (tpl.accentOverride ?? base.accentColor),
+    // A freeform invoice's hand-placed elements are invoice fields — a price
+    // sheet takes the same theme in flow form.
+    layoutMode: 'flow',
+    elements: [],
+    sections: base.sections.map(sec => (INVOICE_ONLY.includes(sec.id) ? { ...sec, show: false } : sec)),
+    columns: { qty: false, rate: false, total: true },
+  };
+}
+
 export function buildPriceSheetHtml(opts: {
   items: PriceSheetItem[];
   ctx: RateContext;
   businessName: string;
   logoUrl?: string | null;
-  /** Pre-built address/contact lines (city-state-zip, street, phone, email). */
+  /** Pre-built address/contact lines (street, city-state-zip, phone, email). */
   businessLines: string[];
-  /** businesses.price_sheet_template (raw jsonb ok) — row design, section
+  /** businesses.price_sheet_template (raw jsonb ok) — layout, accent, section
    *  order and exclusions. */
   template: unknown;
-  /** businesses.invoice_template (raw jsonb ok) — supplies the chrome: accent,
-   *  font, logo size, density. Omit and the invoice defaults apply, which is
-   *  still a coherent document rather than a second unstyled one. */
+  /** businesses.invoice_template (raw jsonb ok) — the theme the layout is
+   *  drawn with ("Match my invoice" uses it as-is). */
   invoiceTemplate?: unknown;
   labels: PriceSheetHtmlLabels;
   stateLabel: string;
-  preparedFor?: string | null;
+  /** The client a sheet is for (null = a state sheet). Which parts print is
+   *  the template's showCompany / showContact. */
+  customer?: { company: string | null; contact: string | null } | null;
   todayStr: string;
+  /** Column headings' language — the app's, so they match `labels`. */
+  lang?: InvoiceLang;
 }): string {
   const tpl = normalizePriceSheetTemplate(opts.template);
-  // One identity for every document this business sends.
-  const inv = resolveConfig(null, opts.invoiceTemplate ?? null);
-  const tok = styleTokens(inv);
-  const accent = tok.accent;
-  const design: PriceSheetDesign = tpl.design;
+  const cfg = priceSheetThemeConfig(opts.template, opts.invoiceTemplate);
+  const lang: InvoiceLang = opts.lang ?? cfg.defaultLanguage;
   const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
   const priceDisplay = (item: PriceSheetItem, plus = false) => {
     const m = `${plus ? '+ ' : ''}${money(applicableRate(item, opts.ctx))}`;
@@ -78,104 +98,59 @@ export function buildPriceSheetHtml(opts: {
   });
   // A section whose every price was excluded never enters the map, so it
   // cannot print as a bare heading.
-  const keys = orderCategories(Array.from(by.keys()), tpl.categoryOrder, UNCAT);
+  const keys = orderCategories(Array.from(by.keys()), tpl.categoryOrder, UNCAT, ADDONS);
   const sectionLabel = (k: string) =>
     k === ADDONS ? opts.labels.additionalCharges : k === UNCAT ? opts.labels.uncategorized : k;
+  const rows = keys.flatMap(k => [
+    { description: sectionLabel(k), qty: '', rate: '', total: '', heading: true },
+    ...(by.get(k) ?? []).map(i => ({ description: i.name, qty: '', rate: '', total: priceDisplay(i, k === ADDONS) })),
+  ]);
 
-  // The five designs differ ONLY here — the header, logo and business block are
-  // the invoice's in every one of them. 'cards' wraps each section in a bordered
-  // panel; 'minimal' drops the rules; 'bold' fills the section header with the
-  // accent; 'elegant' uses a hairline and wider tracking. Anything else is
-  // 'classic'.
-  const sections = keys.map(k => {
-    const isAddon = k === ADDONS;
-    const rows = (by.get(k) ?? []).map(i => `
-      <div class="row">
-        <span class="row-name">${esc(i.name)}</span>
-        <span class="row-price${isAddon ? ' addon' : ''}">${esc(priceDisplay(i, isAddon))}</span>
-      </div>`).join('');
-    return `
-      <div class="section">
-        <div class="section-title">${esc(sectionLabel(k))}</div>
-        <div class="rows">${rows}</div>
-      </div>`;
-  }).join('');
+  const company = tpl.showCompany ? opts.customer?.company?.trim() || null : null;
+  const contact = tpl.showContact ? opts.customer?.contact?.trim() || null : null;
+  const validUntil = tpl.showValid && tpl.validDays > 0
+    ? formatDateLong(new Date(Date.now() + tpl.validDays * 86400000), lang)
+    : null;
+  const vm = buildInvoiceViewModel(cfg, {
+    invoiceNumber: opts.stateLabel,
+    status: '',
+    issueDate: '',
+    dueDate: null,
+    // One placeholder line so the items section counts as present; replaced below.
+    lineItems: rows.length ? [{ description: '', qty: 0, rate: 0 }] : [],
+    subtotalAmount: 0, taxRate: 0, taxAmount: 0, totalAmount: 0,
+    notes: tpl.footerNote.trim() || null,
+    language: lang,
+    clients: contact ? [{ firstName: contact, lastName: '', email: null, phoneCell: null }] : [],
+  }, {
+    name: opts.businessName, logoUrl: opts.logoUrl ?? null,
+    city: null, state: null, address: null, postalCode: null, taxId: null, licenseNumber: null,
+    email: null, phone: null, website: null,
+  });
+  const lines = opts.businessLines.map(l => l.trim()).filter(Boolean);
+  return buildInvoiceHtml({
+    ...vm,
+    labels: { ...vm.labels, billTo: opts.labels.preparedFor, total: lang === 'es' ? 'Precio' : 'Price' },
+    header: {
+      ...vm.header,
+      businessLines: lines,
+      invoiceTitle: opts.labels.sheetTitle,
+      subNumber: company,
+      statusLabel: '',
+      issueLabel: opts.labels.generatedOn,
+      issueValue: tpl.showDate ? opts.todayStr : '',
+      // The invoice's due-date slot carries "Valid until".
+      dueLabel: vm.labels.validUntil,
+      dueValue: validUntil,
+    },
+    footerContact: [opts.businessName, ...lines],
+    items: rows,
+  });
+}
 
-  // Per-design CSS, appended after the base rules so it overrides them.
-  const designCss = ({
-    classic: '',
-    cards: `
-    .section { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px 6px; margin-top: 12px; }
-    .section-title { border-bottom: none; margin-bottom: 2px; }
-    .row { border-bottom: 1px solid #f8fafc; }`,
-    bold: `
-    .section-title { background: ${esc(accent)}; color: #ffffff; border-bottom: none; padding: 5px 8px; border-radius: 4px; }
-    .row { padding: 5px 0; }
-    .row-name { font-weight: 600; }`,
-    elegant: `
-    .section-title { border-bottom: 0.5px solid ${esc(accent)}; letter-spacing: 0.16em; font-weight: 600; }
-    .row { border-bottom: none; padding: 3px 0; }
-    .row-name { font-style: italic; }`,
-    minimal: `
-    .section-title { border-bottom: none; color: #64748b; letter-spacing: 0.04em; }
-    .row { border-bottom: none; padding: 2px 0; }
-    .row-price { font-weight: 600; }`,
-  } as Record<PriceSheetDesign, string>)[design] ?? '';
-
-  const metaLine = `${esc(opts.labels.generatedOn)} ${esc(opts.todayStr)}${
-    opts.preparedFor ? ` · ${esc(opts.labels.preparedFor)}: ${esc(opts.preparedFor)}` : ''
-  }`;
-
-  const showLogo = inv.showLogo && !!opts.logoUrl;
-
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>${esc(opts.labels.sheetTitle)}</title>
-  <style>
-    @page { margin: 12mm; }
-    body { font-family: ${tok.cssFontFamily}; color: #0f172a; margin: 0; font-size: ${tok.fontPx}px; background: #ffffff; }
-
-    /* Header mirrors the invoice: business block on the left, document title on
-       the right. Matching the invoice is the whole point — a client who has
-       received an invoice should recognise this instantly. */
-    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding-bottom: 14px; border-bottom: 2px solid ${esc(accent)}; }
-    .biz { display: flex; gap: 12px; align-items: flex-start; }
-    .biz img { max-height: ${tok.logoPx}px; max-width: ${tok.logoPx * 2}px; object-fit: contain; }
-    .biz-name { font-size: ${tok.fontPx + 6}px; font-weight: 700; margin: 0; }
-    .biz-line { font-size: ${tok.fontPx - 3}px; color: #64748b; margin: 1px 0 0; }
-    .doc { text-align: right; white-space: nowrap; }
-    .doc-title { font-size: ${tok.fontPx + 6}px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin: 0; color: ${esc(accent)}; }
-    .doc-sub { font-size: ${tok.fontPx - 2}px; color: #475569; margin: 3px 0 0; }
-    .meta { font-size: ${tok.fontPx - 3}px; color: #94a3b8; margin: 2px 0 0; }
-
-    .section { margin-top: ${tok.density === 'compact' ? 12 : 18}px; }
-    .section-title { font-size: ${tok.fontPx - 2}px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: ${esc(accent)}; border-bottom: 1.5px solid ${esc(accent)}; padding-bottom: 4px; margin-bottom: 4px; }
-    .row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 4px 0; border-bottom: 1px solid #f1f5f9; }
-    .row:last-child { border-bottom: none; }
-    .row-name { font-size: ${tok.fontPx}px; }
-    .row-price { font-size: ${tok.fontPx}px; font-weight: 700; white-space: nowrap; }
-    .row-price.addon { color: #d97706; }
-${designCss}
-  </style>
-</head>
-<body>
-  <div class="header">
-    <div class="biz">
-      ${showLogo ? `<img src="${esc(opts.logoUrl as string)}" alt="">` : ''}
-      <div>
-        <p class="biz-name">${esc(opts.businessName)}</p>
-        ${opts.businessLines.filter(Boolean).map(l => `<p class="biz-line">${esc(l)}</p>`).join('')}
-      </div>
-    </div>
-    <div class="doc">
-      <p class="doc-title">${esc(opts.labels.sheetTitle)}</p>
-      <p class="doc-sub">${esc(opts.stateLabel)}</p>
-      <p class="meta">${metaLine}</p>
-    </div>
-  </div>
-  ${sections}
-</body>
-</html>`;
+/** For showing the sheet on screen (web preview, Customize thumbnails, mobile
+ *  live preview): the page margins only exist in print (@page), so without
+ *  this the document runs to the frame's edges. Print / PDF are unaffected. */
+export function withScreenMargin(html: string): string {
+  return html.replace('</head>', '<style>@media screen { body { padding: 14mm; } }</style></head>');
 }

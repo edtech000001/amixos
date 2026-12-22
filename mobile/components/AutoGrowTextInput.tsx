@@ -21,9 +21,12 @@ const PAD_Y = 12;
 const FONT = 16;
 const LINE = 21;
 
-export const AutoGrowTextInput = forwardRef<TextInput, TextInputProps & { minHeight?: number }>(
-  function AutoGrowTextInput({ minHeight = 90, style, value, placeholder, ...rest }, ref) {
+export const AutoGrowTextInput = forwardRef<TextInput, TextInputProps & { minHeight?: number; maxHeight?: number }>(
+  function AutoGrowTextInput({ minHeight = 90, maxHeight, style, value, placeholder, ...rest }, ref) {
+    // `height` is the text's natural height; the box stops at maxHeight (if
+    // given) and scrolls inside from there.
     const [height, setHeight] = useState(minHeight);
+    const capped = maxHeight != null && height > maxHeight;
     return (
       <View>
         {/* Invisible mirror: same width as the input, measures the text. The
@@ -45,8 +48,8 @@ export const AutoGrowTextInput = forwardRef<TextInput, TextInputProps & { minHei
           value={value}
           placeholder={placeholder}
           multiline
-          scrollEnabled={false}
-          style={[style, { height, lineHeight: LINE, textAlignVertical: 'top' }]}
+          scrollEnabled={capped}
+          style={[style, { height: capped ? maxHeight : height, lineHeight: LINE, textAlignVertical: 'top' }]}
         />
       </View>
     );

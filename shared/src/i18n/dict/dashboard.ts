@@ -1967,11 +1967,21 @@ export type DashboardDict = {
       customizeTitle: string;
       accentColorLabel: string;
       designLabel: string;
-      designClassic: string;
-      designCards: string;
-      designBold: string;
-      designElegant: string;
-      designMinimal: string;
+      layoutHint: string;
+      matchInvoice: string;
+      accentLabel: string;
+      accentReset: string;
+      accentFromLayout: string;
+      accentInvoiceNote: string;
+      showLabel: string;
+      showCompany: string;
+      showContact: string;
+      showDate: string;
+      validEnable: string;
+      validFor: string;
+      validDaysUnit: string;
+      footerNoteLabel: string;
+      footerNotePlaceholder: string;
       sectionOrderLabel: string;
       sectionOrderHint: string;
       reorderSections: string; reorderHint: string; savingOrder: string;
@@ -5651,11 +5661,21 @@ export const dashboard: Record<Locale, DashboardDict> = {
         customizeTitle: 'Personalizar hoja de precios',
         accentColorLabel: 'Color principal',
         designLabel: 'Diseño',
-        designClassic: 'Clásico',
-        designCards: 'Tarjetas',
-        designBold: 'Intenso',
-        designElegant: 'Elegante',
-        designMinimal: 'Minimalista',
+        layoutHint: 'Usa el diseño de tus facturas o elige otra plantilla solo para la hoja de precios.',
+        matchInvoice: 'Igual que mi factura',
+        accentLabel: 'Color',
+        accentReset: 'Usar el de la plantilla',
+        accentFromLayout: 'El de la plantilla',
+        accentInvoiceNote: '"Igual que mi factura" usa los colores de tu factura.',
+        showLabel: 'Mostrar en la hoja',
+        showCompany: 'Empresa del cliente (debajo del estado)',
+        showContact: 'Nombre del contacto ("Preparado para")',
+        showDate: 'Fecha de generación',
+        validEnable: 'Mostrar fecha de validez de precios',
+        validFor: 'Válidos por',
+        validDaysUnit: 'días',
+        footerNoteLabel: 'Nota al final',
+        footerNotePlaceholder: 'Ej. Precios sujetos a cambio',
         sectionOrderLabel: 'Orden de secciones',
         sectionOrderHint: 'Arrastra con las flechas para reordenar las categorías.',
         reorderSections: 'Ordenar secciones',
@@ -9327,11 +9347,21 @@ export const dashboard: Record<Locale, DashboardDict> = {
         customizeTitle: 'Customize price sheet',
         accentColorLabel: 'Accent color',
         designLabel: 'Design',
-        designClassic: 'Classic',
-        designCards: 'Cards',
-        designBold: 'Bold',
-        designElegant: 'Elegant',
-        designMinimal: 'Minimal',
+        layoutHint: 'Use your invoice design, or pick another template just for the price sheet.',
+        matchInvoice: 'Match my invoice',
+        accentLabel: 'Color',
+        accentReset: 'Use the template color',
+        accentFromLayout: "The template's color",
+        accentInvoiceNote: '"Match my invoice" keeps your invoice colors.',
+        showLabel: 'Show on sheet',
+        showCompany: "Customer's company (under the state)",
+        showContact: 'Contact name ("Prepared for")',
+        showDate: 'Date generated',
+        validEnable: 'Enable price valid date',
+        validFor: 'Valid for',
+        validDaysUnit: 'days',
+        footerNoteLabel: 'Note at the bottom',
+        footerNotePlaceholder: 'e.g. Prices subject to change',
         sectionOrderLabel: 'Section order',
         sectionOrderHint: 'Use the arrows to reorder the categories.',
         reorderSections: 'Reorder sections',

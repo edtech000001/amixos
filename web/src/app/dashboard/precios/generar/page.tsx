@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 // color, section order, and per-unit price label — persisted per business.
 
 import { customEmail, fetchEmailTemplates, fillTokens } from '@amixos/shared/lib/emailTemplates';
-import { buildPriceSheetHtml } from '@amixos/shared/lib/priceSheetHtml';
+import { buildPriceSheetHtml, withScreenMargin } from '@amixos/shared/lib/priceSheetHtml';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -22,20 +22,18 @@ import { createSupabaseClient } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
 import { useLang } from '@/i18n/LangProvider';
 import { Modal } from '@/components/ui/Modal';
-import { resolveConfig, styleTokens } from '@amixos/shared/lib/invoiceTemplate';
+import { INVOICE_PRESET_IDS } from '@amixos/shared/lib/invoiceTemplate';
 import { alertMessage } from '@amixos/shared/ui/confirmBus';
 import {
   rowToPriceSheetItem,
-  applicableRate,
   type PriceSheetItem,
   type PriceSheetRow,
 } from '@amixos/shared/lib/priceSheet';
 import { usStateName, US_STATE_ABBR_TO_NAME } from '@amixos/shared/lib/usStates';
 import {
   normalizePriceSheetTemplate,
-  PRICE_SHEET_DESIGNS,
   type PriceSheetTemplateConfig,
-  type PriceSheetDesign,
+  type PriceSheetLayout,
 } from '@amixos/shared/lib/priceSheetTemplate';
 import { mailtoHref, resolveClientRecipients } from '@amixos/shared/lib/clientRecipients';
 
@@ -93,6 +91,11 @@ export default function GenerarPreciosPage() {
   // just scratch state for the Customize modal.
   const [draftHiddenCats, setDraftHiddenCats] = useState<string[]>([]);
   const [draftHiddenItems, setDraftHiddenItems] = useState<string[]>([]);
+  // "Show on sheet" options — live like the exclusions; Save makes them the default.
+  type ShowOpts = Pick<PriceSheetTemplateConfig, 'showCompany' | 'showContact' | 'showDate' | 'showValid' | 'validDays' | 'footerNote'>;
+  const pickShow = (c: PriceSheetTemplateConfig): ShowOpts =>
+    ({ showCompany: c.showCompany, showContact: c.showContact, showDate: c.showDate, showValid: c.showValid, validDays: c.validDays, footerNote: c.footerNote });
+  const [draftShow, setDraftShow] = useState<ShowOpts>(() => pickShow(normalizePriceSheetTemplate(business?.price_sheet_template)));
   const [template, setTemplate] = useState<PriceSheetTemplateConfig>(() => normalizePriceSheetTemplate(business?.price_sheet_template));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -104,21 +107,8 @@ export default function GenerarPreciosPage() {
     // read as "nothing hidden" and quietly ignore the saved default.
     setDraftHiddenCats(tpl.hiddenCategories);
     setDraftHiddenItems(tpl.hiddenItemIds);
+    setDraftShow(pickShow(tpl));
   }, [business?.id]);
-  // Chrome comes from the INVOICE theme, not a second palette. The owner
-  // already chose how their documents look; a price sheet styled like a
-  // different company is worse than one that matches, and asking them to
-  // configure two identities is asking twice. template.accentColor is left in
-  // the stored config but no longer read.
-  const invTok = useMemo(
-    () => styleTokens(resolveConfig(null, business?.invoice_template ?? null)),
-    [business?.invoice_template],
-  );
-  const invCfg = useMemo(
-    () => resolveConfig(null, business?.invoice_template ?? null),
-    [business?.invoice_template],
-  );
-  const accent = invTok.accent;
 
   useEffect(() => {
     if (!business) return;
@@ -213,23 +203,7 @@ export default function GenerarPreciosPage() {
         businessId: business.id, to: rcpt.to.length ? rcpt.to : [to], cc: rcpt.cc, subject, body,
         attachment: {
           filename: t.sheetTitle.replace(/[^\w\s.-]+/g, '').trim() || 'price-sheet',
-          html: () => buildPriceSheetHtml({
-            items,
-            ctx: forClient ? { state: forClient.state ?? null, clientId: forClient.id } : { state: stateCode || null, clientId: null },
-            businessName: business.name,
-            logoUrl: business.logo_url,
-            businessLines,
-            // Live drafts, matching what's on screen (and mobile's PDF).
-            template: { ...template, hiddenCategories: draftHiddenCats, hiddenItemIds: draftHiddenItems },
-            invoiceTemplate: business.invoice_template ?? null,
-            labels: {
-              sheetTitle: t.sheetTitle, generatedOn: t.generatedOn, preparedFor: t.preparedFor,
-              flatWord: t.flatWord, additionalCharges: t.additionalCharges, uncategorized: t.uncategorized,
-            },
-            stateLabel: (forClient?.state ?? stateCode) ? usStateName((forClient?.state ?? stateCode) as string, locale) : t.allStatesLabel,
-            preparedFor: forClient ? clientName(forClient) : null,
-            todayStr,
-          }),
+          html: () => sheetHtml(forClient),
         },
       });
       if (via !== 'mailapp') return;
@@ -239,7 +213,7 @@ export default function GenerarPreciosPage() {
     // (a mailto: link) right after a click, and the print dialog uses that
     // click up — the old window.location.href = mailto was silently blocked.
     // So a small card asks for one more click, which opens the draft.
-    window.print();
+    printSheet();
     setEmailDraft({
       to: (rcpt.to.length ? rcpt.to : [to]).join(', '),
       href: mailtoHref(rcpt.to.length ? rcpt.to : [to], { cc: rcpt.cc, subject, body }),
@@ -272,7 +246,13 @@ export default function GenerarPreciosPage() {
     setPendingEmail(target);
   };
 
-  const preparedFor = mode === 'client' && selectedClient ? clientName(selectedClient) : null;
+  // Who a client sheet is for: company (else the person) under the state, and
+  // the person for "Prepared for" — which of them print is the Show options.
+  const customerOf = (c: ClientLite) => {
+    const person = `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim();
+    return { company: c.company?.trim() || person || null, contact: person || null };
+  };
+  const sheetCustomer = mode === 'client' && selectedClient ? customerOf(selectedClient) : null;
   const stateLabel = ctx.state ? usStateName(ctx.state, locale) : t.allStatesLabel;
 
   // Items grouped into sections: one per category (keyed by name, uncategorized
@@ -286,27 +266,6 @@ export default function GenerarPreciosPage() {
     return by;
   }, [items]);
 
-  // What actually prints, after the exclusions. Reads the DRAFTS, not the
-  // saved template: hiding a section is a choice about THIS sheet, and it used
-  // to do nothing until you pressed Save — which then hid that section for
-  // every client forever. Save still exists, and now means "make this my
-  // default"; the drafts reset from that default whenever the page loads.
-  //
-  // The customize modal reads `sectionItems` (everything, so you can un-hide)
-  // while the sheet reads this.
-  const printedSections = useMemo(() => {
-    const by = new Map<string, PriceSheetItem[]>();
-    // Array.from, not a for..of over the Map — this project's TS target does
-    // not allow iterating a Map directly.
-    for (const [key, list] of Array.from(sectionItems.entries())) {
-      if (draftHiddenCats.includes(key)) continue;
-      const kept = list.filter(i => !draftHiddenItems.includes(i.id));
-      // A section whose every price is hidden prints as a bare heading, which
-      // reads as a mistake — drop the heading too.
-      if (kept.length) by.set(key, kept);
-    }
-    return by;
-  }, [sectionItems, draftHiddenCats, draftHiddenItems]);
 
   // Sections the user can reorder (named categories + Additional charges);
   // uncategorized is excluded (it always sinks last).
@@ -331,40 +290,6 @@ export default function GenerarPreciosPage() {
     });
   }, [sectionItems, template.categoryOrder]);
 
-  const sectionLabel = (k: string) => (k === ADDONS ? t.additionalCharges : k === UNCAT ? t.uncategorized : k);
-
-  const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
-  const priceDisplay = (item: PriceSheetItem, plus = false) => {
-    const m = `${plus ? '+ ' : ''}${money(applicableRate(item, ctx))}`;
-    if (item.pricingMode === 'flat') return `${m} ${t.flatWord}`;
-    // Each item's own unit label ("$4 / ft", "$0.43 / lb") — set per item.
-    return item.unitLabel ? `${m} / ${item.unitLabel}` : m;
-  };
-
-  // Theme → visual tokens. Distinct looks for different trades.
-  const design = template.design;
-  const theme = useMemo(() => {
-    switch (design) {
-      case 'cards':   return { font: '', centered: false, outerGap: 'gap-6', card: true,  header: 'plain'     as const, rowDivider: true,  rowPad: 'py-1.5', textSize: 'text-sm' };
-      case 'bold':    return { font: '', centered: false, outerGap: 'gap-5', card: false, header: 'bar'       as const, rowDivider: true,  rowPad: 'py-1.5', textSize: 'text-sm' };
-      case 'elegant': return { font: 'font-serif', centered: true, outerGap: 'gap-7', card: false, header: 'underline' as const, rowDivider: false, rowPad: 'py-2', textSize: 'text-[15px]' };
-      case 'minimal': return { font: '', centered: false, outerGap: 'gap-5', card: false, header: 'light'     as const, rowDivider: false, rowPad: 'py-1', textSize: 'text-sm' };
-      default:        return { font: '', centered: false, outerGap: 'gap-6', card: false, header: 'plain'     as const, rowDivider: true,  rowPad: 'py-1.5', textSize: 'text-sm' };
-    }
-  }, [design]);
-
-  const groupWrapCls = theme.card ? 'break-inside-avoid rounded-xl border border-border-soft p-4' : 'break-inside-avoid';
-  const rowCls = `flex items-baseline justify-between gap-4 ${theme.rowPad} print:py-0.5 ${theme.rowDivider ? 'border-b border-border-soft last:border-0' : ''}`;
-  const nameCls = `text-ink ${theme.textSize}`;
-  const priceBaseCls = `font-semibold whitespace-nowrap ${theme.textSize}`;
-
-  // Section header rendered per theme.
-  const sectionHeader = (label: string) => {
-    if (theme.header === 'bar') return <div className="mb-2 rounded-md px-3 py-1.5" style={{ backgroundColor: accent }}><span className="text-xs font-bold uppercase tracking-wide text-white">{label}</span></div>;
-    if (theme.header === 'underline') return <p className="mb-2 pb-1 text-sm font-semibold uppercase tracking-[0.12em] border-b" style={{ color: accent, borderColor: accent }}>{label}</p>;
-    if (theme.header === 'light') return <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-faint">{label}</p>;
-    return <p className="mb-2 text-xs font-bold uppercase tracking-wide" style={{ color: accent }}>{label}</p>;
-  };
 
   // Street before city/state/zip — the usual mailing-address order.
   const businessLines = business ? [
@@ -377,17 +302,52 @@ export default function GenerarPreciosPage() {
 
   const todayStr = new Date().toLocaleDateString(locale === 'es' ? 'es-MX' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
+  // The sheet itself — the shared invoice-engine document mobile and the Gmail
+  // PDF render too, so the screen can't drift from what the client gets.
+  // `look` overrides the layout/accent (Customize thumbnails, unsaved picks).
+  const sheetHtml = (
+    forClient: ClientLite | null,
+    look?: { layout: PriceSheetLayout; accentOverride: string | null },
+  ) => buildPriceSheetHtml({
+    items,
+    ctx: forClient ? { state: forClient.state ?? null, clientId: forClient.id } : ctx,
+    businessName: business?.name ?? '',
+    logoUrl: business?.logo_url,
+    businessLines,
+    // Live drafts, matching what's on screen (and mobile's PDF).
+    template: { ...template, ...(look ?? {}), ...draftShow, hiddenCategories: draftHiddenCats, hiddenItemIds: draftHiddenItems },
+    invoiceTemplate: business?.invoice_template ?? null,
+    labels: {
+      sheetTitle: t.sheetTitle, generatedOn: t.generatedOn, preparedFor: t.preparedFor,
+      flatWord: t.flatWord, additionalCharges: t.additionalCharges, uncategorized: t.uncategorized,
+    },
+    stateLabel: (forClient?.state ?? ctx.state) ? usStateName((forClient?.state ?? ctx.state) as string, locale) : t.allStatesLabel,
+    customer: forClient ? customerOf(forClient) : sheetCustomer,
+    todayStr,
+    lang: locale === 'en' ? 'en' : 'es',
+  });
+  const previewHtml = loading ? '' : withScreenMargin(sheetHtml(null));
+  // Print the document frame, not the app page around it.
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const printSheet = () => frameRef.current?.contentWindow?.print();
+
   // ── Customize modal ──────────────────────────────────────────────────────
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [draftDesign, setDraftDesign] = useState<PriceSheetDesign>(template.design);
+  const [draftLayout, setDraftLayout] = useState<PriceSheetLayout>(template.layout);
+  const [draftAccent, setDraftAccent] = useState<string | null>(template.accentOverride);
   const [draftOrder, setDraftOrder] = useState<string[]>([]);
   // Exclusions, not inclusions: a category or price added later prints by
   // default. An inclusion list would silently drop everything new.
   const [expandedCat, setExpandedCat] = useState<string | null>(null);
   const [savingTpl, setSavingTpl] = useState(false);
 
+  // Customize is two pages: 1 = design (templates + color), 2 = sheet options
+  // (what shows + section order) and Save.
+  const [customizeStep, setCustomizeStep] = useState<1 | 2>(1);
   const openCustomize = () => {
-    setDraftDesign(template.design);
+    setCustomizeStep(1);
+    setDraftLayout(template.layout);
+    setDraftAccent(template.accentOverride);
     // Seed the reorder list from the CURRENT display order (so it matches the
     // sheet), excluding the always-last uncategorized bucket.
     // Ordered over ALL sections, not just printed ones — a hidden section must
@@ -408,11 +368,13 @@ export default function GenerarPreciosPage() {
   const sameSet = (a: string[], b: string[]) =>
     a.length === b.length && a.every(x => b.includes(x));
   const templateDirty =
-    draftDesign !== template.design ||
+    draftLayout !== template.layout ||
+    draftAccent !== template.accentOverride ||
     draftOrder.length !== template.categoryOrder.length ||
     draftOrder.some((k, i) => k !== template.categoryOrder[i]) ||
     !sameSet(draftHiddenCats, template.hiddenCategories) ||
-    !sameSet(draftHiddenItems, template.hiddenItemIds);
+    !sameSet(draftHiddenItems, template.hiddenItemIds) ||
+    JSON.stringify(draftShow) !== JSON.stringify(pickShow(template));
 
   const toggleCatHidden = (cat: string) =>
     setDraftHiddenCats(prev => (prev.includes(cat) ? prev.filter(c => c !== cat) : [...prev, cat]));
@@ -422,12 +384,12 @@ export default function GenerarPreciosPage() {
     if (!business) return;
     setSavingTpl(true);
     const cfg: PriceSheetTemplateConfig = {
-      design: draftDesign,
-      // Preserved as stored; the picker is gone and the invoice theme rules.
-      accentColor: template.accentColor,
+      layout: draftLayout,
+      accentOverride: draftAccent,
       categoryOrder: draftOrder,
       hiddenCategories: draftHiddenCats,
       hiddenItemIds: draftHiddenItems,
+      ...draftShow,
     };
     const { error } = await supabase.from('businesses').update({ price_sheet_template: cfg }).eq('id', business.id);
     if (error) { setSavingTpl(false); await alertMessage({ message: error.message }); return; }
@@ -539,108 +501,123 @@ export default function GenerarPreciosPage() {
               className="flex items-center justify-center gap-1 bg-card border border-border px-2.5 py-2 rounded-lg text-xs font-semibold text-ink hover:bg-surface">
               <Sliders size={14} /> {t.customizeBtn}
             </button>
+            {/* Email is the main action (right, filled); Print is secondary —
+                filled only when there's no one to email. */}
+            <button type="button" onClick={printSheet}
+              className={emailableClients.length
+                ? 'flex items-center justify-center gap-1 bg-card border border-border px-2.5 py-2 rounded-lg text-xs font-semibold text-primary hover:bg-surface'
+                : 'flex items-center justify-center gap-1 bg-primary px-2.5 py-2 rounded-lg text-xs font-semibold text-white hover:opacity-90'}>
+              <Printer size={14} /> {t.printBtn}
+            </button>
             {emailableClients.length ? (
               <button type="button" onClick={onEmailPress}
-                className="flex items-center justify-center gap-1 bg-card border border-border px-2.5 py-2 rounded-lg text-xs font-semibold text-primary hover:bg-surface">
+                className="flex items-center justify-center gap-1 bg-primary px-2.5 py-2 rounded-lg text-xs font-semibold text-white hover:opacity-90">
                 <Mail size={14} /> {t.emailBtn}
               </button>
             ) : null}
-            <button type="button" onClick={() => window.print()}
-              className="flex items-center justify-center gap-1 bg-primary px-2.5 py-2 rounded-lg text-xs font-semibold text-white hover:opacity-90">
-              <Printer size={14} /> {t.printBtn}
-            </button>
           </div>
         </div>
       </div>
 
-      {/* Document — the printout */}
-      {/* force-light: the preview is a DOCUMENT, so it's paper-white on
-          screen too. Following the dark theme put the accent-coloured title,
-          state and section headings (dark ink, made for paper) on a dark card,
-          where they vanished. print-force-light keeps the printout white. */}
-      <div className={`force-light print-force-light max-w-3xl print:max-w-full mx-auto bg-card rounded-2xl print:rounded-none border border-border-soft print:border-0 shadow-sm print:shadow-none p-8 print:p-0`} style={{ fontFamily: invTok.cssFontFamily }}>
-        {/* Header — split (default) or centered (elegant) */}
-        {theme.centered ? (
-          <div className="text-center pb-5 print:pb-2 border-b border-border-soft">
-            {invCfg.showLogo && business?.logo_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={business.logo_url} alt="" style={{ maxHeight: invTok.logoPx, maxWidth: invTok.logoPx * 2 }} className="object-contain mx-auto mb-2" />
-            ) : null}
-            <p className="text-2xl font-bold text-ink">{business?.name ?? ''}</p>
-            {businessLines.map((l, i) => <p key={i} className="text-xs text-muted leading-relaxed">{l}</p>)}
-            <p className="text-lg font-semibold mt-3" style={{ color: accent }}>{t.sheetTitle} · {stateLabel}</p>
-            <p className="text-xs text-faint mt-0.5">
-              {t.generatedOn} {todayStr}{preparedFor ? ` · ${t.preparedFor}: ${preparedFor}` : ''}
-            </p>
-          </div>
-        ) : (
-          <div className="flex items-start justify-between gap-6 pb-5 print:pb-2 border-b border-border-soft">
-            <div className="flex items-start gap-3">
-              {invCfg.showLogo && business?.logo_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={business.logo_url} alt="" style={{ maxHeight: invTok.logoPx, maxWidth: invTok.logoPx * 2 }} className="object-contain" />
-              ) : null}
-              <div>
-                <p className="text-lg font-bold text-ink">{business?.name ?? ''}</p>
-                {businessLines.map((l, i) => <p key={i} className="text-xs text-muted leading-relaxed">{l}</p>)}
-              </div>
-            </div>
-            <div className="text-right shrink-0">
-              <p className="text-xl font-bold" style={{ color: accent }}>{t.sheetTitle}</p>
-              <p className="text-sm font-semibold mt-0.5" style={{ color: accent }}>{stateLabel}</p>
-              <p className="text-xs text-faint mt-1">{t.generatedOn} {todayStr}</p>
-              {preparedFor ? <p className="text-xs text-muted mt-1">{t.preparedFor}: <span className="font-semibold text-ink">{preparedFor}</span></p> : null}
-            </div>
-          </div>
-        )}
-
+      {/* Document — the exact sheet the client gets (shared builder), in a
+          frame so its own print CSS and theme apply. Paper-white in dark mode. */}
+      <div className="max-w-[816px] mx-auto bg-white rounded-md border border-border-soft shadow-sm overflow-hidden">
         {loading ? (
-          <div className="pt-5 flex flex-col gap-4">
+          <div className="p-8 flex flex-col gap-4">
             {[0, 1, 2].map(i => <SkeletonCard key={i} lines={4} />)}
           </div>
         ) : (
-          <div className={`pt-5 print:pt-3 flex flex-col ${theme.outerGap} print:gap-2`}>
-            {orderedSectionKeys.filter(k => printedSections.has(k)).map(key => {
-              const secItems = printedSections.get(key) ?? [];
-              const isAddon = key === ADDONS;
-              return (
-                <div key={key} className={groupWrapCls}>
-                  {sectionHeader(sectionLabel(key))}
-                  <div className="flex flex-col">
-                    {secItems.map(item => (
-                      <div key={item.id} className={rowCls}>
-                        <span className={nameCls}>{item.name}</span>
-                        <span className={`${priceBaseCls} ${isAddon ? 'text-amber-600' : 'text-ink'}`}>{priceDisplay(item, isAddon)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <SheetPage html={previewHtml} frameRef={frameRef} title={t.sheetTitle} />
         )}
       </div>
 
       {/* Customize modal */}
       <Modal open={customizeOpen} onClose={() => setCustomizeOpen(false)} title={t.customizeTitle} size="lg">
         <div className="flex flex-col gap-5">
-          {/* Design preset */}
+          {customizeStep === 1 ? (<>
+          {/* Color first — the quickest change; the templates are below. */}
+          <div className="flex items-center gap-3">
+            <label className="text-sm font-semibold text-ink">{t.accentLabel}</label>
+            <input type="color" value={draftAccent ?? '#4F46E5'} onChange={e => setDraftAccent(e.target.value)}
+              className="h-8 w-10 rounded-lg border border-border bg-card cursor-pointer" />
+            {draftAccent ? (
+              <button type="button" onClick={() => setDraftAccent(null)} className="text-xs font-semibold text-primary hover:underline">
+                {t.accentReset}
+              </button>
+            ) : <span className="text-xs text-faint">{t.accentFromLayout}</span>}
+            {draftLayout === 'invoice' ? <span className="text-xs text-faint">· {t.accentInvoiceNote}</span> : null}
+          </div>
+
+          {/* Layout — "Match my invoice" or any invoice layout, previewed as
+              this price sheet. Thumbnails are the real document, scaled. */}
           <div>
-            <label className="block text-sm font-semibold text-ink mb-2">{t.designLabel}</label>
-            <div className="grid grid-cols-3 gap-2">
-              {PRICE_SHEET_DESIGNS.map(d => (
-                <button key={d} type="button" onClick={() => setDraftDesign(d)}
-                  className={`py-2.5 rounded-xl text-sm font-semibold border transition-colors ${draftDesign === d ? 'bg-primary/10 border-primary text-primary' : 'bg-card border-border text-muted hover:bg-surface'}`}>
-                  {d === 'classic' ? t.designClassic : d === 'cards' ? t.designCards : d === 'bold' ? t.designBold : d === 'elegant' ? t.designElegant : t.designMinimal}
-                </button>
+            <label className="block text-sm font-semibold text-ink mb-1">{t.designLabel}</label>
+            <p className="text-xs text-faint mb-2">{t.layoutHint}</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-0.5">
+              {(['invoice', ...INVOICE_PRESET_IDS] as PriceSheetLayout[]).map(id => {
+                const active = draftLayout === id;
+                return (
+                  <button key={id} type="button" onClick={() => setDraftLayout(id)}
+                    className={`rounded-xl border p-1.5 text-left transition ${active ? 'border-primary ring-1 ring-primary' : 'border-border hover:border-primary/40'}`}>
+                    <SheetThumb html={customizeOpen ? withScreenMargin(sheetHtml(null, { layout: id, accentOverride: draftAccent })) : ''} />
+                    <span className={`block mt-1.5 text-xs font-medium text-center ${active ? 'text-primary' : 'text-ink'}`}>
+                      {id === 'invoice' ? t.matchInvoice : full.dashboard.settings.invoices.design.presets[id]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          </>) : (<>
+          {/* Show on sheet */}
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-2">{t.showLabel}</label>
+            <div className="flex flex-col gap-2">
+              {([
+                ['showCompany', t.showCompany],
+                ['showContact', t.showContact],
+                ['showDate', t.showDate],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2.5 text-sm text-ink cursor-pointer select-none">
+                  <input type="checkbox" checked={draftShow[key]} onChange={e => setDraftShow(d => ({ ...d, [key]: e.target.checked }))}
+                    className="h-4 w-4" />
+                  {label}
+                </label>
               ))}
             </div>
           </div>
 
-          {/* The accent picker used to live here. Accent now comes from the
-              INVOICE theme (Ajustes → Facturas) so every document this business
-              sends looks like the same company. accentColor stays in the stored
-              price-sheet config, unread, rather than migrating it away. */}
+          {/* Price valid date — its own section: switch on, then the days. */}
+          <div>
+            <label className="flex items-center gap-2.5 text-sm font-semibold text-ink cursor-pointer select-none">
+              <input type="checkbox" checked={draftShow.showValid} onChange={e => setDraftShow(d => ({ ...d, showValid: e.target.checked }))} className="h-4 w-4" />
+              {t.validEnable}
+            </label>
+            {draftShow.showValid ? (
+              <div className="flex items-center gap-2 mt-2 ml-6 text-sm text-ink">
+                <span>{t.validFor}</span>
+                <input type="number" inputMode="numeric" min={1} max={3650} value={draftShow.validDays || ''}
+                  onChange={e => setDraftShow(d => ({ ...d, validDays: Math.min(3650, Math.max(0, parseInt(e.target.value, 10) || 0)) }))}
+                  className="w-20 rounded-lg border border-border bg-card px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
+                <span>{t.validDaysUnit}</span>
+              </div>
+            ) : null}
+          </div>
+
+          <div>
+            <div className="flex flex-col gap-2">
+              <div>
+                <span className="block text-sm text-ink mb-1">{t.footerNoteLabel}</span>
+                {/* Grows with each line, up to ~8 lines; scrolls inside after that. */}
+                <textarea value={draftShow.footerNote} maxLength={1000} rows={3}
+                  onChange={e => setDraftShow(d => ({ ...d, footerNote: e.target.value }))}
+                  ref={el => { if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, 200)}px`; } }}
+                  placeholder={t.footerNotePlaceholder}
+                  className="w-full min-h-[84px] max-h-[200px] resize-none rounded-xl border border-border bg-card px-3 py-2 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-primary" />
+              </div>
+            </div>
+          </div>
 
           {/* Section order */}
           {draftOrder.length > 0 ? (
@@ -721,16 +698,89 @@ export default function GenerarPreciosPage() {
             </div>
           ) : null}
 
-          <div className="sticky bottom-0 -mx-7 px-7 -mb-6 pb-6 pt-3 bg-card">
-            <button type="button" onClick={saveCustomize} disabled={savingTpl || !templateDirty}
-              className={`w-full py-3 rounded-2xl font-semibold transition-opacity ${
-                templateDirty
-                  ? 'bg-primary text-white hover:opacity-90'
-                  : 'bg-border-soft text-faint cursor-default'
-              } disabled:opacity-50`}>{t.saveBtn}</button>
+          </>)}
+
+          {/* -bottom-6 (not bottom-0): the scroller's bottom padding sits below a
+              bottom-0 bar, and rows scrolled under it showed through there. */}
+          <div className="sticky -bottom-6 -mx-7 px-7 -mb-6 pb-6 pt-3 bg-card rounded-b-2xl flex gap-2">
+            {customizeStep === 1 ? (
+              <button type="button" onClick={e => { e.currentTarget.closest('.overflow-y-auto')?.scrollTo(0, 0); setCustomizeStep(2); }}
+                className="w-full py-3 rounded-2xl font-semibold bg-primary text-white hover:opacity-90">
+                {full.common.buttons.next}
+              </button>
+            ) : (<>
+              <button type="button" onClick={e => { e.currentTarget.closest('.overflow-y-auto')?.scrollTo(0, 0); setCustomizeStep(1); }}
+                className="px-5 py-3 rounded-2xl font-semibold border border-border text-ink hover:bg-surface">
+                {full.common.buttons.back}
+              </button>
+              <button type="button" onClick={saveCustomize} disabled={savingTpl || !templateDirty}
+                className={`flex-1 py-3 rounded-2xl font-semibold transition-opacity ${
+                  templateDirty
+                    ? 'bg-primary text-white hover:opacity-90'
+                    : 'bg-border-soft text-faint cursor-default'
+                } disabled:opacity-50`}>{t.saveBtn}</button>
+            </>)}
           </div>
         </div>
       </Modal>
+    </div>
+  );
+}
+
+// A Letter-size page (816px wide at 96dpi) scaled to whatever width its card
+// gets, so the whole page width shows at any modal size; the top ~65% of the
+// page is shown.
+const PAGE_W = 816;
+function SheetThumb({ html }: { html: string }) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(0.2);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setScale(el.clientWidth / PAGE_W));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={boxRef} className="relative w-full overflow-hidden rounded-lg bg-white" style={{ height: Math.round(PAGE_W * 0.85 * scale) }}>
+      <iframe title="" tabIndex={-1} aria-hidden srcDoc={html} scrolling="no"
+        className="absolute top-0 left-0 border-0 pointer-events-none origin-top-left"
+        style={{ width: PAGE_W, height: 1056, transform: `scale(${scale})` }} />
+    </div>
+  );
+}
+
+// The live sheet at true Letter width (816px), scaled down to fit the column so
+// it reads like the printed page. Height follows the document as it grows
+// (logo / fonts load after the first paint), so nothing is cut off.
+function SheetPage({ html, frameRef, title }: {
+  html: string;
+  frameRef: React.MutableRefObject<HTMLIFrameElement | null>;
+  title: string;
+}) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(1);
+  const [docH, setDocH] = useState(1056);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setScale(Math.min(1, el.clientWidth / PAGE_W)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const watchDoc = (frame: HTMLIFrameElement) => {
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    const measure = () => setDocH(Math.max(1056, doc.documentElement.scrollHeight));
+    measure();
+    new ResizeObserver(measure).observe(doc.body);
+  };
+  return (
+    <div ref={boxRef} className="relative w-full overflow-hidden" style={{ height: Math.ceil(docH * scale) }}>
+      <iframe ref={frameRef} title={title} srcDoc={html} scrolling="no"
+        onLoad={e => watchDoc(e.currentTarget)}
+        className="absolute top-0 left-0 border-0 origin-top-left"
+        style={{ width: PAGE_W, height: docH, transform: `scale(${scale})` }} />
     </div>
   );
 }
