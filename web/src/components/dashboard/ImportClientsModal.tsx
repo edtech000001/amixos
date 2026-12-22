@@ -617,16 +617,17 @@ export default function ImportClientsModal({ open, businessId, templates, locati
                   </tbody>
                 </table>
               </div>
+              {/* Progress sits above the buttons — inside their row it squeezed them as it updated. */}
+              {importing && progress ? (
+                <div>
+                  <div className="h-2 bg-border-soft rounded-full overflow-hidden">
+                    <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }} />
+                  </div>
+                  <p className="text-[11px] text-faint mt-1 text-center">{progress.done} / {progress.total} · {elapsedLabel}</p>
+                </div>
+              ) : null}
               <div className="flex gap-3 pt-1">
                 <Button variant="secondary" onClick={() => setImportStep('map')} fullWidth>{tc.buttons.back}</Button>
-                {importing && progress ? (
-                  <div className="mb-2">
-                    <div className="h-2 bg-border-soft rounded-full overflow-hidden">
-                      <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }} />
-                    </div>
-                    <p className="text-[11px] text-faint mt-1 text-center">{progress.done} / {progress.total} · {elapsedLabel}</p>
-                  </div>
-                ) : null}
                 <Button onClick={runImport} loading={importing} fullWidth>
                   {t.importModal.importNRows.replace('{{count}}', String(csvRows.length))}
                 </Button>
