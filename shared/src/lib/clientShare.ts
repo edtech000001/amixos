@@ -39,6 +39,8 @@ export interface ClientShareContact {
   cc_on_invoices?: boolean;
   /** …on invoices only (migration 284). */
   cc_invoices_only?: boolean;
+  /** …on insurance emails (migration 290). */
+  cc_insurance?: boolean;
   /** The client's main point of contact. */
   is_primary?: boolean;
 }
@@ -89,7 +91,7 @@ export function serializeClientContacts(contacts: ClientShareContact[]): string 
   return contacts
     .map(c => [
       c.name, c.role ?? '', c.phone ?? '', c.email ?? '',
-      flag(c.receives_email), flag(c.cc_on_invoices), flag(c.is_primary), flag(c.cc_invoices_only),
+      flag(c.receives_email), flag(c.cc_on_invoices), flag(c.is_primary), flag(c.cc_invoices_only), flag(c.cc_insurance),
     ].map(x => x.replace(/\|/g, '/').replace(/;;/g, ';')).join('|'))
     .join(';;');
 }
@@ -100,7 +102,7 @@ export function parseClientContactsCell(raw: string | null | undefined): ClientS
     .map(part => {
       // Flags are optional: a file written before they existed has only four
       // fields, and must still import rather than error.
-      const [name = '', role = '', phone = '', email = '', rec = '', cc = '', prim = '', ccInv = ''] =
+      const [name = '', role = '', phone = '', email = '', rec = '', cc = '', prim = '', ccInv = '', ccIns = ''] =
         part.split('|').map(x => x.trim());
       const on = (v: string) => v === '1' || v.toLowerCase() === 'true';
       return {
@@ -115,6 +117,8 @@ export function parseClientContactsCell(raw: string | null | undefined): ClientS
         // Field 8 (284). Only emitted when on: a destination that hasn't run
         // 284 then still imports every other contact.
         ...(on(ccInv) && on(cc) && email ? { cc_invoices_only: true } : {}),
+        // Field 9 (290), same rule.
+        ...(on(ccIns) && email ? { cc_insurance: true } : {}),
         is_primary: on(prim),
       };
     })

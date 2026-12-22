@@ -37,6 +37,7 @@ export interface ContactLite {
   receives_email?: boolean;
   cc_on_invoices?: boolean;
   cc_invoices_only?: boolean;
+  cc_insurance?: boolean;
   is_primary?: boolean;
 }
 
