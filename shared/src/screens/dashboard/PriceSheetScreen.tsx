@@ -113,6 +113,24 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
   // once the business turns it on.
   const [commissionOn, setCommissionOn] = useState(false);
   useEffect(() => { void fetchCommissionEnabled(supabase, businessId).then(setCommissionOn); }, [supabase, businessId]);
+  // A mirrored sheet (syncedFrom) is read-only, but commission is this
+  // business's own — sync never touches it — so owners/admins edit just that
+  // from the item details.
+  const commissionOnlyEdit = commissionOn && canManageProp && !!syncedFrom;
+  const [commDraft, setCommDraft] = useState<{ rate: string; mode: CommissionMode }>({ rate: '', mode: 'per_unit' });
+  const [savingComm, setSavingComm] = useState(false);
+  const saveCommissionOnly = async (item: PriceSheetItem) => {
+    Keyboard.dismiss();
+    setSavingComm(true);
+    const r = commDraft.rate.trim();
+    const rate = r && Number.isFinite(parseFloat(r)) ? parseFloat(r) : null;
+    const { error } = await supabase.from('price_sheet_items')
+      .update({ commission_rate: rate, commission_mode: commDraft.mode }).eq('id', item.id);
+    setSavingComm(false);
+    if (error) { Alert.alert('', tc.actionError); return; }
+    setViewing(v => (v && v.id === item.id ? { ...v, commissionRate: rate, commissionMode: commDraft.mode } : v));
+    await load(true);
+  };
 
   const [items, setItems] = useState<PriceSheetItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -300,6 +318,7 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
   const openDetail = (i: PriceSheetItem) => {
     viewingIdRef.current = i.id;
     setViewing(i);
+    setCommDraft({ rate: i.commissionRate == null ? '' : String(i.commissionRate), mode: i.commissionMode });
     setHistory(null);
     setHistoryExpanded(false);
     setHistoryOpen(false);
@@ -457,6 +476,40 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
         </View>
         <ScrollView contentContainerStyle={{ paddingBottom: split ? 176 : 8 }}>
           <Text className="text-2xl font-bold text-primary mt-2">{v.isAddon ? '+' : ''}{priceItemLabel(v, t.flatWord)}</Text>
+          {commissionOnlyEdit ? (
+            <View className="mt-4 rounded-xl border border-border-soft p-3">
+              <Text className="text-sm font-semibold text-ink">{tc.itemLabel}</Text>
+              <Text className="text-[11px] text-faint mt-0.5 mb-2">{tc.itemHint}</Text>
+              <View className="flex-row items-center rounded-xl border border-border bg-card px-3 mb-2">
+                <Text className="text-faint">$</Text>
+                <TextInput value={commDraft.rate} onChangeText={x => setCommDraft(d => ({ ...d, rate: x.replace(/[^0-9.]/g, '') }))}
+                  keyboardType="decimal-pad" placeholder="0.00" placeholderTextColor={c.faint}
+                  className="flex-1 py-2.5 pl-1 text-ink" style={{ fontSize: 16 }} />
+              </View>
+              <View className="flex-row gap-2">
+                {(['per_unit', 'flat'] as CommissionMode[]).map(m => {
+                  const on = commDraft.mode === m;
+                  return (
+                    <Pressable key={m} onPress={() => setCommDraft(d => ({ ...d, mode: m }))}
+                      className="flex-1 py-2 rounded-xl items-center border"
+                      style={{ backgroundColor: on ? c.primary + '1A' : c.card, borderColor: on ? c.primary : c.border }}>
+                      <Text className="text-xs font-semibold" style={{ color: on ? c.primary : c.muted }}>
+                        {m === 'flat' ? tc.flat : v.unitLabel ? tc.perUnit.replace('{{unit}}', v.unitLabel) : t.modePerUnit}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {(commDraft.rate.trim() ? parseFloat(commDraft.rate) : null) !== v.commissionRate || commDraft.mode !== v.commissionMode ? (
+                <PressableScale scaleTo={0.97} onPress={() => void saveCommissionOnly(v)} disabled={savingComm}
+                  className="mt-3 py-2.5 rounded-xl items-center bg-primary">
+                  <Text className="text-sm font-semibold text-white">{full.common.buttons.save}</Text>
+                </PressableScale>
+              ) : null}
+            </View>
+          ) : commissionOn && v.commissionRate != null ? (
+            <Text className="text-xs text-muted mt-1">{tc.itemLabel} {commissionLabel(v.commissionRate, v.commissionMode, v.unitLabel, tc.flatWord)}</Text>
+          ) : null}
           {history ? (
             <Text className="text-xs text-muted mt-1">
               {last && last.kind === 'updated'

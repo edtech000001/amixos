@@ -99,6 +99,23 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
   // once the business turns it on.
   const [commissionOn, setCommissionOn] = useState(false);
   useEffect(() => { void fetchCommissionEnabled(supabase, businessId).then(setCommissionOn); }, [supabase, businessId]);
+  // A mirrored sheet (syncedFrom) is read-only, but commission is this
+  // business's own — sync never touches it — so owners/admins edit just that
+  // from the item details.
+  const commissionOnlyEdit = commissionOn && canManageProp && !!syncedFrom;
+  const [commDraft, setCommDraft] = useState<{ rate: string; mode: CommissionMode }>({ rate: '', mode: 'per_unit' });
+  const [savingComm, setSavingComm] = useState(false);
+  const saveCommissionOnly = async (item: PriceSheetItem) => {
+    setSavingComm(true);
+    const r = commDraft.rate.trim();
+    const rate = r && Number.isFinite(parseFloat(r)) ? parseFloat(r) : null;
+    const { error } = await supabase.from('price_sheet_items')
+      .update({ commission_rate: rate, commission_mode: commDraft.mode }).eq('id', item.id);
+    setSavingComm(false);
+    if (error) return;
+    setViewing(v => (v && v.id === item.id ? { ...v, commissionRate: rate, commissionMode: commDraft.mode } : v));
+    await load(true);
+  };
 
   const [items, setItems] = useState<PriceSheetItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -277,6 +294,7 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
   const openDetail = (i: PriceSheetItem) => {
     viewingIdRef.current = i.id;
     setViewing(i);
+    setCommDraft({ rate: i.commissionRate == null ? '' : String(i.commissionRate), mode: i.commissionMode });
     setHistory(null);
     setHistoryExpanded(false);
     setHistoryOpen(false);
@@ -561,6 +579,33 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
               </div>
 
               <p className="text-2xl font-bold text-primary mt-2">{viewing.isAddon ? '+' : ''}{priceItemLabel(viewing, t.flatWord)}</p>
+              {commissionOnlyEdit ? (
+                <div className="mt-4 rounded-xl border border-border-soft p-3">
+                  <label className="block text-sm font-semibold text-ink">{tc.itemLabel}</label>
+                  <p className="text-[11px] text-faint mt-0.5 mb-2">{tc.itemHint}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <div className="flex-1 min-w-[7rem] flex items-center rounded-xl border border-border px-3 focus-within:ring-2 focus-within:ring-primary">
+                      <span className="text-faint text-sm">$</span>
+                      <input value={commDraft.rate} onChange={e => setCommDraft(d => ({ ...d, rate: e.target.value.replace(/[^0-9.]/g, '') }))}
+                        inputMode="decimal" placeholder="0.00" className="w-full py-2 pl-1 text-sm focus:outline-none bg-transparent" />
+                    </div>
+                    {(['per_unit', 'flat'] as CommissionMode[]).map(m => (
+                      <button key={m} type="button" onClick={() => setCommDraft(d => ({ ...d, mode: m }))}
+                        className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${commDraft.mode === m ? 'bg-primary/10 border-primary text-primary' : 'bg-card border-border text-muted hover:bg-surface'}`}>
+                        {m === 'flat' ? tc.flat : viewing.unitLabel ? tc.perUnit.replace('{{unit}}', viewing.unitLabel) : t.modePerUnit}
+                      </button>
+                    ))}
+                  </div>
+                  {(commDraft.rate.trim() ? parseFloat(commDraft.rate) : null) !== viewing.commissionRate || commDraft.mode !== viewing.commissionMode ? (
+                    <div className="flex justify-end mt-2">
+                      <button type="button" onClick={() => void saveCommissionOnly(viewing)} disabled={savingComm}
+                        className="px-4 py-1.5 rounded-xl text-sm font-semibold bg-primary text-white hover:opacity-90 disabled:opacity-50">{full.common.buttons.save}</button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : commissionOn && viewing.commissionRate != null ? (
+                <p className="text-xs text-muted mt-1">{tc.itemLabel} {commissionLabel(viewing.commissionRate, viewing.commissionMode, viewing.unitLabel, tc.flatWord)}</p>
+              ) : null}
               {history ? (
                 <p className="text-xs text-muted mt-1">
                   {last && last.kind === 'updated'
