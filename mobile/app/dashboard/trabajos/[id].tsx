@@ -83,6 +83,7 @@ import { parseJobLayout, fieldsInSection, type JobLayoutSection } from '@amixos/
 import { formatProjectDuration } from '@amixos/shared/lib/duration';
 import { JobPhotosSection } from '@/components/JobPhotosSection';
 import { JobDocumentsSection } from '@/components/JobDocumentsSection';
+import { JobCommissionCard } from '@/components/JobCommissionCard';
 import { SignaturePad } from '@/components/SignaturePad';
 import { fetchClientOwnEmails, resolveClientRecipients, mailtoHref } from '@amixos/shared/lib/clientRecipients';
 import { SHEET_BACKDROP } from '@amixos/shared/ui/sheetBackdrop';
@@ -2159,6 +2160,17 @@ export function JobDetail({ embeddedId, onClose, onOpen, onChanged, onEdit }: {
           )}
         </View>
         ) : null}
+
+        {/* Commission pay (migration 291) — renders nothing when the business has it off. */}
+        <JobCommissionCard
+          jobId={job.id}
+          businessId={job.business_id}
+          userId={user?.id ?? null}
+          // Crew (assigned-only view) never see commission, even on jobs they created.
+          canEdit={canEditDetails && can.seeAllJobs(currentRole)}
+          isAdmin={currentRole === 'owner' || currentRole === 'admin'}
+          refreshKey={items.map(i => `${i.id}:${i.quantity}`).join(',')}
+        />
 
         {/* Photos */}
         <View className="bg-card rounded-2xl border border-border-soft shadow-sm p-5">

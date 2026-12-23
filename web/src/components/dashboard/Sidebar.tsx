@@ -6,9 +6,10 @@ import { clsx } from 'clsx';
 import {
   LayoutDashboard, Users, FileText, UsersRound, Calendar,
   Settings, ChevronLeft, Menu, X, ClipboardList, BarChart3,
-  Store as StoreIcon, PanelLeftClose, PanelLeftOpen, Bell,
+  Store as StoreIcon, PanelLeftClose, PanelLeftOpen, Bell, HandCoins,
 } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { hasCommissionAccess } from '@amixos/shared/lib/commissions';
 import { useSidebarCollapsed } from './useSidebarCollapsed';
 import { createSupabaseClient } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
@@ -196,6 +197,14 @@ export function Sidebar() {
   // INDUSTRY modules are full apps of their own and get a labeled "Apps"
   // section between the tools and the store.
   const toolModules = liveModules.filter(m => m.category !== 'industry');
+  // My commissions (migration 291) — only for people who earn commission
+  // somewhere, or owners/admins of a business that pays it.
+  const isAdmin = currentRole === 'owner' || currentRole === 'admin';
+  const [showCommissions, setShowCommissions] = useState(false);
+  useEffect(() => {
+    void hasCommissionAccess(supabase, business?.id ?? null, isAdmin).then(setShowCommissions).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business?.id, isAdmin]);
   const industryApps = liveModules.filter(m => m.category === 'industry');
 
   const isActive = (href: string, exact?: boolean) =>
@@ -288,6 +297,28 @@ export function Sidebar() {
             </Link>
           );
         })}
+        {showCommissions ? (() => {
+          const href = '/dashboard/comisiones';
+          const active = isActive(href);
+          const label = full.dashboard.commissions.title;
+          return (
+            <Link
+              key={href}
+              href={href}
+              onClick={() => setOpen(false)}
+              title={mini ? label : undefined}
+              data-active={active}
+              className={clsx(
+                'relative flex items-center gap-3 py-2.5 rounded-xl text-sm font-medium transition-colors',
+                mini ? 'justify-center px-0' : 'px-3',
+                active ? 'text-white' : 'text-muted hover:bg-border-soft hover:text-ink',
+              )}
+            >
+              <HandCoins size={18} />
+              {!mini && label}
+            </Link>
+          );
+        })() : null}
         {industryApps.length > 0 ? (
           <>
             {mini ? (

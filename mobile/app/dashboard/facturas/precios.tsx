@@ -11,12 +11,12 @@ import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { trySendViaGmail, fetchGmailSender } from '@amixos/shared/lib/gmailSend';
 import { pdfMargins } from '@/lib/pdfMargins';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, Pressable, ScrollView, Modal as RNModal, ActivityIndicator, Platform, KeyboardAvoidingView, TextInput, Alert } from 'react-native';
+import { View, Text, Pressable, ScrollView, FlatList, useWindowDimensions, Modal as RNModal, ActivityIndicator, Platform, KeyboardAvoidingView, TextInput, Alert } from 'react-native';
 import { haptics } from '@amixos/shared/lib/haptics';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronDown, ChevronLeft, ChevronUp, Printer, Sliders, X, GripVertical, Eye, EyeOff, Mail, Search, Building2, Share2, FileOutput } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Printer, Sliders, X, GripVertical, Eye, EyeOff, Mail, Search, Building2, Share2, FileOutput } from 'lucide-react-native';
 import Sortable from 'react-native-sortables';
 import * as Print from 'expo-print';
 import { WebView } from 'react-native-webview';
@@ -42,6 +42,7 @@ import {
 } from '@amixos/shared/lib/priceSheetTemplate';
 import { Toggle } from '@amixos/shared/ui/Toggle';
 import { AutoGrowTextInput } from '@/components/AutoGrowTextInput';
+import { ColorPicker } from '@/components/InvoiceDesigner';
 import { INVOICE_PRESET_IDS } from '@amixos/shared/lib/invoiceTemplate';
 import { buildPriceSheetHtml, withScreenMargin } from '@amixos/shared/lib/priceSheetHtml';
 import { SHEET_BACKDROP } from '@amixos/shared/ui/sheetBackdrop';
@@ -105,6 +106,9 @@ export default function FacturasPreciosPage() {
   // Customize (design + accent + section order) — persisted business-wide,
   // same businesses.price_sheet_template the web generator uses.
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  // Template browser — an in-sheet overlay, not a second RNModal (iOS refuses to stack them).
+  const [themeOpen, setThemeOpen] = useState(false);
+  const layoutName = (id: PriceSheetLayout) => id === 'invoice' ? t.matchInvoice : full.dashboard.settings.invoices.design.presets[id];
   const [draftLayout, setDraftLayout] = useState<PriceSheetLayout>('invoice');
   const [draftAccent, setDraftAccent] = useState<string | null>(null);
   const [draftOrder, setDraftOrder] = useState<string[]>([]);
@@ -146,7 +150,12 @@ export default function FacturasPreciosPage() {
   // this, hiding a section for one customer silently carried into the next
   // sheet, with the panel collapsed so there was nothing to notice.
   useEffect(() => {
-    if (!genOpen || !template) return;
+    if (!genOpen) return;
+    // Reopening starts at the beginning, not on the Customize page left open.
+    setCustomizeOpen(false);
+    setCustomizeStep(1);
+    setThemeOpen(false);
+    if (!template) return;
     setDraftHiddenCats(template.hiddenCategories);
     setDraftHiddenItems(template.hiddenItemIds);
     setDraftShow(pickShow(template));
@@ -649,23 +658,13 @@ export default function FacturasPreciosPage() {
                   {/* Color first — the quickest change; templates + preview below. */}
                   <View>
                     <Text className="text-sm font-semibold text-ink mb-2">{t.accentLabel}</Text>
-                    <View className="flex-row flex-wrap items-center gap-2.5">
-                      {[null, '#1F2937', '#4F46E5', '#1D4ED8', '#0EA5E9', '#059669', '#5F7A6B', '#D97706', '#DC2626', '#7C3AED', '#8A7E66'].map(col => {
-                        const on = draftAccent === col;
-                        return (
-                          <Pressable key={col ?? 'none'} onPress={() => setDraftAccent(col)}
-                            accessibilityLabel={col ?? t.accentFromLayout} accessibilityState={{ selected: on }}
-                            style={{
-                              width: 30, height: 30, borderRadius: 15,
-                              backgroundColor: col ?? c.card,
-                              borderWidth: on ? 3 : 1, borderColor: on ? c.primary : c.border,
-                              alignItems: 'center', justifyContent: 'center',
-                            }}>
-                            {col ? null : <Text style={{ fontSize: 10, color: c.muted }}>A</Text>}
-                          </Pressable>
-                        );
-                      })}
-                    </View>
+                    {/* Hue + shade sliders, like the invoice designer; null = the layout's own color. */}
+                    <ColorPicker swatches={false} value={draftAccent ?? '#4F46E5'} onChange={setDraftAccent} />
+                    {draftAccent ? (
+                      <Pressable onPress={() => setDraftAccent(null)} hitSlop={8} className="self-start mt-1.5 active:opacity-60">
+                        <Text className="text-xs font-medium text-primary">{t.accentReset}</Text>
+                      </Pressable>
+                    ) : null}
                     {draftAccent ? null : <Text className="text-xs text-faint mt-1.5">{t.accentFromLayout}</Text>}
                     {draftLayout === 'invoice' ? <Text className="text-xs text-faint mt-1">{t.accentInvoiceNote}</Text> : null}
                   </View>
@@ -674,22 +673,17 @@ export default function FacturasPreciosPage() {
                   <View>
                     <Text className="text-sm font-semibold text-ink mb-1">{t.designLabel}</Text>
                     <Text className="text-xs text-faint mb-2">{t.layoutHint}</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                      {(['invoice', ...INVOICE_PRESET_IDS] as PriceSheetLayout[]).map(id => {
-                        const on = draftLayout === id;
-                        return (
-                          // Highlight via style, not swapped classNames (NativeWind toggle rule).
-                          <Pressable key={id} onPress={() => setDraftLayout(id)} accessibilityRole="radio" accessibilityState={{ selected: on }}
-                            className="px-3 py-2 rounded-full border"
-                            style={{ backgroundColor: on ? c.primary : c.card, borderColor: on ? c.primary : c.border }}>
-                            <Text className="text-xs font-medium" style={{ color: on ? '#fff' : c.ink }}>
-                              {id === 'invoice' ? t.matchInvoice : full.dashboard.settings.invoices.design.presets[id]}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </ScrollView>
-                    <View className="mt-3 rounded-xl overflow-hidden border border-border-soft" style={{ height: 380, backgroundColor: '#fff' }}>
+                    {/* Same control as the invoice designer: opens the swipeable template browser. */}
+                    <Pressable onPress={() => setThemeOpen(true)}
+                      className="flex-row items-center gap-3 rounded-xl border border-border bg-card px-4 py-3.5 active:opacity-80">
+                      <View className="flex-1">
+                        <Text className="text-sm font-semibold text-ink">{layoutName(draftLayout)}</Text>
+                        <Text className="text-xs text-primary mt-1">{full.dashboard.settings.invoices.design.browseThemes}</Text>
+                      </View>
+                      <ChevronRight size={20} color={c.faint} />
+                    </Pressable>
+                    {/* Capped at phone width: full-width on a wide screen (Duo open) zoomed the page in. */}
+                    <View className="mt-3 rounded-xl overflow-hidden border border-border-soft" style={{ height: 380, width: '100%', maxWidth: 440, alignSelf: 'center', backgroundColor: '#fff' }}>
                       <WebView
                         originWhitelist={['*']}
                         source={{ html: withScreenMargin(buildHtml(null, { layout: draftLayout, accentOverride: draftAccent }) ?? '') }}
@@ -931,6 +925,16 @@ export default function FacturasPreciosPage() {
                 </View>
               ) : null}
             </View>
+            {themeOpen ? (
+              <TemplateBrowser
+                current={draftLayout}
+                htmlFor={id => withScreenMargin(buildHtml(null, { layout: id, accentOverride: draftAccent }) ?? '')}
+                nameFor={layoutName}
+                labels={full.dashboard.settings.invoices.design}
+                onSelect={id => { setDraftLayout(id); setThemeOpen(false); }}
+                onClose={() => setThemeOpen(false)}
+              />
+            ) : null}
           </View>
         </KeyboardAvoidingView>
       </RNModal>
@@ -964,5 +968,74 @@ export default function FacturasPreciosPage() {
         </View>
       </RNModal>
     </SafeAreaView>
+  );
+}
+
+const SHEET_LAYOUTS: PriceSheetLayout[] = ['invoice', ...INVOICE_PRESET_IDS];
+
+/** Full-screen swipeable template browser (mirrors the invoice designer's):
+ *  one real sheet per page, swipe to compare, tap to use. */
+function TemplateBrowser({ current, htmlFor, nameFor, labels, onSelect, onClose }: {
+  current: PriceSheetLayout;
+  htmlFor: (id: PriceSheetLayout) => string;
+  nameFor: (id: PriceSheetLayout) => string;
+  labels: { themesTitle: string; useTheme: string; currentTheme: string };
+  onSelect: (id: PriceSheetLayout) => void;
+  onClose: () => void;
+}) {
+  const c = useThemeColors();
+  const insets = useSafeAreaInsets();
+  const { width: winW } = useWindowDimensions();
+  // Side insets keep the browser off the Duo's side status strip.
+  const pageW = winW - insets.left - insets.right;
+  const start = Math.max(0, SHEET_LAYOUTS.indexOf(current));
+  const [idx, setIdx] = useState(start);
+  const activeId = SHEET_LAYOUTS[idx] ?? current;
+  const isCurrent = activeId === current;
+  return (
+    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: c.surface, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
+      <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-border-soft bg-card">
+        <Text className="text-[17px] font-bold text-ink">{labels.themesTitle}</Text>
+        <Pressable onPress={onClose} hitSlop={8} className="active:opacity-60"><X size={22} color={c.muted} /></Pressable>
+      </View>
+      <FlatList
+        data={SHEET_LAYOUTS}
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        initialScrollIndex={start}
+        getItemLayout={(_, i) => ({ length: pageW, offset: pageW * i, index: i })}
+        // Each page is its own WebView, which takes a moment to start. Keep two
+        // pages either side mounted so a swipe usually lands on one already drawn.
+        windowSize={5}
+        initialNumToRender={1}
+        keyExtractor={id => id}
+        onMomentumScrollEnd={e => setIdx(Math.round(e.nativeEvent.contentOffset.x / pageW))}
+        renderItem={({ item: id }) => (
+          <View style={{ width: pageW, padding: 16, alignItems: 'center' }}>
+            {/* A letter-size page that fits the height — the whole sheet, zoomed out. */}
+            <View className="rounded-xl overflow-hidden border border-border-soft" style={{ height: '100%', aspectRatio: 8.5 / 11, maxWidth: '100%', backgroundColor: '#fff' }}>
+              <WebView originWhitelist={['*']} source={{ html: htmlFor(id) }} scrollEnabled
+                startInLoadingState
+                renderLoading={() => (
+                  <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' }}>
+                    <ActivityIndicator color={c.primary} />
+                  </View>
+                )} />
+            </View>
+          </View>
+        )}
+      />
+      <View className="px-4 pt-4 gap-3 border-t border-border-soft bg-card" style={{ paddingBottom: Math.max(16, insets.bottom) }}>
+        <View className="items-center">
+          <Text className="text-base font-bold text-ink">{nameFor(activeId)}</Text>
+          <Text className="text-xs text-faint mt-0.5">{idx + 1}/{SHEET_LAYOUTS.length}</Text>
+        </View>
+        <Pressable onPress={() => onSelect(activeId)} className="rounded-xl bg-primary py-3 flex-row items-center justify-center gap-2 active:opacity-80">
+          {isCurrent ? <Check size={18} color="#fff" /> : null}
+          <Text className="text-white font-semibold">{isCurrent ? labels.currentTheme : labels.useTheme}</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }

@@ -1735,6 +1735,41 @@ export type DashboardDict = {
     switchToTarget: string;
     delegatedFilterTab: string;
   };
+  commissions: {
+    title: string;
+    subtitle: string;
+    settingHeading: string;
+    settingSubtitle: string;
+    settingToggle: string;
+    saveSuccess: string;
+    saveError: string;
+    itemLabel: string;
+    itemHint: string;
+    perUnit: string;
+    flat: string;
+    flatWord: string;
+    commissionTo: string;
+    nobody: string;
+    breakdownEmpty: string;
+    override: string;
+    overrideHint: string;
+    waiting: string;
+    owed: string;
+    paid: string;
+    totalsOwed: string;
+    totalsWaiting: string;
+    totalsPaidYear: string;
+    filterAll: string;
+    allCompanies: string;
+    markPaid: string;
+    undoPaid: string;
+    undoConfirm: string;
+    paidOn: string;
+    clientPaidOn: string;
+    empty: string;
+    emptyHint: string;
+    actionError: string;
+  };
   settings: {
     title: string;
     /** Personal display preferences (split view). */
@@ -5411,6 +5446,41 @@ export const dashboard: Record<Locale, DashboardDict> = {
       delegateAlreadyDone: 'Este trabajo ya fue delegado.',
       switchToTarget: 'Cambiar a {{name}}',
       delegatedFilterTab: 'Delegados',
+    },
+    commissions: {
+      title: 'Mis comisiones',
+      subtitle: 'Comisión por los trabajos que traes a otras empresas.',
+      settingHeading: 'Pago de comisión',
+      settingSubtitle: 'Paga comisión a quien te trae trabajos. Pon la comisión en cada precio de tu lista, y en cada trabajo elige quién la gana. Se gana cuando el cliente paga la factura.',
+      settingToggle: 'Activar',
+      saveSuccess: 'Guardado',
+      saveError: 'No se pudo guardar',
+      itemLabel: 'Comisión',
+      itemHint: 'Lo que pagas a quien trajo el trabajo, por línea. Déjalo vacío para no pagar comisión.',
+      perUnit: 'Por {{unit}}',
+      flat: 'Fija',
+      flatWord: 'fija',
+      commissionTo: 'Comisión para',
+      nobody: 'Nadie',
+      breakdownEmpty: 'Ningún precio de este trabajo tiene comisión.',
+      override: 'Monto fijo',
+      overrideHint: 'Reemplaza el monto calculado. Vacío = calcular.',
+      waiting: 'Esperando pago del cliente',
+      owed: 'Por pagar',
+      paid: 'Pagada',
+      totalsOwed: 'Por pagar',
+      totalsWaiting: 'Esperando pago',
+      totalsPaidYear: 'Pagado este año',
+      filterAll: 'Todas',
+      allCompanies: 'Todas las empresas',
+      markPaid: 'Marcar pagada',
+      undoPaid: 'Deshacer',
+      undoConfirm: '¿Marcar esta comisión como no pagada?',
+      paidOn: 'Pagada {{date}}',
+      clientPaidOn: 'Cliente pagó {{date}}',
+      empty: 'Aún no hay trabajos con comisión.',
+      emptyHint: 'Aparecen aquí cuando una empresa activa el pago de comisión y te elige en el trabajo.',
+      actionError: 'No se pudo actualizar',
     },
     settings: {
       title: 'Ajustes',
@@ -9097,6 +9167,41 @@ export const dashboard: Record<Locale, DashboardDict> = {
       delegateAlreadyDone: 'This job has already been delegated.',
       switchToTarget: 'Switch to {{name}}',
       delegatedFilterTab: 'Delegated',
+    },
+    commissions: {
+      title: 'My commissions',
+      subtitle: 'Commission on the jobs you bring to other companies.',
+      settingHeading: 'Commission pay',
+      settingSubtitle: 'Pay commission to whoever brings you work. Set the commission on each item in your price sheet, and pick who earns it on each job. It is earned when the client pays the invoice.',
+      settingToggle: 'Enable',
+      saveSuccess: 'Saved',
+      saveError: 'Could not save',
+      itemLabel: 'Commission',
+      itemHint: 'What you pay whoever brought in the job, per line. Leave blank for no commission.',
+      perUnit: 'Per {{unit}}',
+      flat: 'Flat',
+      flatWord: 'flat',
+      commissionTo: 'Commission to',
+      nobody: 'No one',
+      breakdownEmpty: 'No price on this job has a commission.',
+      override: 'Set amount',
+      overrideHint: 'Replaces the calculated amount. Blank = calculate.',
+      waiting: 'Waiting on client payment',
+      owed: 'Owed',
+      paid: 'Paid',
+      totalsOwed: 'Owed',
+      totalsWaiting: 'Waiting on payment',
+      totalsPaidYear: 'Paid this year',
+      filterAll: 'All',
+      allCompanies: 'All companies',
+      markPaid: 'Mark paid',
+      undoPaid: 'Undo',
+      undoConfirm: 'Mark this commission as not paid?',
+      paidOn: 'Paid {{date}}',
+      clientPaidOn: 'Client paid {{date}}',
+      empty: 'No commission jobs yet.',
+      emptyHint: 'They show up here once a business turns on Commission pay and picks you on the job.',
+      actionError: 'Could not update',
     },
     settings: {
       title: 'Settings',

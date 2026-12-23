@@ -6,6 +6,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { View, Text, Pressable, TextInput, Modal, FlatList, ScrollView, PanResponder, StyleSheet, useWindowDimensions, Platform } from 'react-native';
 import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import { ChevronUp, ChevronDown, ChevronRight, X, Check } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLang } from '@/lib/i18n/LangProvider';
 import { useThemeColors } from '@/lib/ThemeProvider';
 import { InvoiceDocument } from '@amixos/shared/screens/dashboard/InvoiceDocument';
@@ -224,13 +225,13 @@ function FontDropdown({ value, onChange, t }: { value: InvoiceFont; onChange: (f
 }
 
 // Swatches for quick picks + hue/lightness spectrums for any color.
-function ColorPicker({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
+export function ColorPicker({ value, onChange, swatches = true }: { value: string; onChange: (hex: string) => void; swatches?: boolean }) {
   const { h, s, l } = hexToHsl(value);
   const sat = Math.max(45, s);
   const lt = Math.min(80, Math.max(22, l));
   return (
     <View className="gap-3">
-      <View className="flex-row flex-wrap gap-2">
+      {swatches ? <View className="flex-row flex-wrap gap-2">
         {ACCENTS.map(c => (
           <Pressable
             key={c}
@@ -239,7 +240,7 @@ function ColorPicker({ value, onChange }: { value: string; onChange: (hex: strin
             style={{ backgroundColor: c }}
           />
         ))}
-      </View>
+      </View> : null}
       <Spectrum gid="cp-hue" stops={HUE_STOPS} value={h / 360} onChange={v => onChange(hslToHex(Math.round(v * 360), sat, lt))} />
       <Spectrum gid="cp-lum" stops={[hslToHex(h, sat, 24), hslToHex(h, sat, 52), hslToHex(h, sat, 82)]} value={(lt - 22) / 58} onChange={v => onChange(hslToHex(h, sat, Math.round(22 + v * 58)))} />
       <View className="flex-row items-center gap-2">
@@ -261,45 +262,42 @@ type ThemePickerProps = {
   t: DesignT;
 };
 
-// Full-screen swipeable browser of every template — one full preview per page,
-// swipe left/right to compare, tap to apply. Keeps the settings page compact.
+// Full-screen swipeable browser of every template — one whole letter page per
+// screen, swipe to compare, tap to apply. Same look as the price sheet browser.
 function ThemeCarousel({ pageW, currentId, onSelect, value, branding, sample, t }: ThemePickerProps & { pageW: number }) {
+  const [pageH, setPageH] = useState(0);
+  const insets = useSafeAreaInsets();
   const start = Math.max(0, INVOICE_PRESET_IDS.indexOf(currentId));
   const [idx, setIdx] = useState(start);
   const activeId = INVOICE_PRESET_IDS[idx] ?? currentId;
   const isCurrent = activeId === currentId;
+  // Fit the whole page in the space: width-bound on a phone, height-bound when wide.
+  const cardW = Math.max(0, Math.min(pageW - 32, (pageH - 32) / PAGE_RATIO));
   return (
     <>
-      <FlatList
-        data={INVOICE_PRESET_IDS}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        initialScrollIndex={start}
-        getItemLayout={(_, i) => ({ length: pageW, offset: pageW * i, index: i })}
-        keyExtractor={id => id}
-        onMomentumScrollEnd={e => setIdx(Math.round(e.nativeEvent.contentOffset.x / pageW))}
-        renderItem={({ item: id }) => {
-          const pvm = buildInvoiceViewModel(applyPreset(id, value), sample, branding);
-          return (
-            <ScrollView style={{ width: pageW }} contentContainerStyle={{ padding: 20, alignItems: 'center' }} showsVerticalScrollIndicator={false}
-              automaticallyAdjustKeyboardInsets
-              keyboardDismissMode="interactive"
-            >
-              <PresetPreview vm={pvm} width={pageW - 40} />
-            </ScrollView>
-          );
-        }}
-      />
-      <View style={{ padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: '#F3F4F6', backgroundColor: '#fff' }}>
-        <View style={{ alignItems: 'center' }}>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: '#111827' }}>{t.presets[activeId]}</Text>
-          <Text style={{ fontSize: 12, color: '#9CA3AF', marginTop: 2 }}>{idx + 1}/{INVOICE_PRESET_IDS.length}</Text>
+      <View style={{ flex: 1 }} onLayout={e => setPageH(e.nativeEvent.layout.height)}>
+        {pageH > 0 ? <FlatList
+          data={INVOICE_PRESET_IDS}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          initialScrollIndex={start}
+          getItemLayout={(_, i) => ({ length: pageW, offset: pageW * i, index: i })}
+          keyExtractor={id => id}
+          onMomentumScrollEnd={e => setIdx(Math.round(e.nativeEvent.contentOffset.x / pageW))}
+          renderItem={({ item: id }) => (
+            <View style={{ width: pageW, height: pageH, alignItems: 'center', justifyContent: 'center' }}>
+              <PresetPreview vm={buildInvoiceViewModel(applyPreset(id, value), sample, branding)} width={cardW} />
+            </View>
+          )}
+        /> : null}
+      </View>
+      <View className="px-4 pt-4 gap-3 border-t border-border-soft bg-card" style={{ paddingBottom: Math.max(16, insets.bottom) }}>
+        <View className="items-center">
+          <Text className="text-base font-bold text-ink">{t.presets[activeId]}</Text>
+          <Text className="text-xs text-faint mt-0.5">{idx + 1}/{INVOICE_PRESET_IDS.length}</Text>
         </View>
-        <Pressable
-          onPress={() => onSelect(activeId)}
-          className="rounded-xl bg-primary py-3 flex-row items-center justify-center gap-2"
-        >
+        <Pressable onPress={() => onSelect(activeId)} className="rounded-xl bg-primary py-3 flex-row items-center justify-center gap-2 active:opacity-80">
           {isCurrent ? <Check size={18} color="#fff" /> : null}
           <Text className="text-white font-semibold">{isCurrent ? t.currentTheme : t.useTheme}</Text>
         </Pressable>
@@ -310,15 +308,17 @@ function ThemeCarousel({ pageW, currentId, onSelect, value, branding, sample, t 
 
 function ThemePickerModal(props: ThemePickerProps) {
   const c = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { width: winW } = useWindowDimensions();
-  const [w, setW] = useState(0);
-  const pageW = w > 0 ? w : winW;
+  // Side insets keep it off the Duo's side status strip.
+  const pageW = winW - insets.left - insets.right;
+  // Full screen (not pageSheet): the page sheet ran under the Duo's side strip.
   return (
-    <Modal visible={props.visible} animationType="slide" onRequestClose={props.onClose} presentationStyle="pageSheet">
-      <View style={{ flex: 1, backgroundColor: '#F9FAFB' }} onLayout={e => setW(e.nativeEvent.layout.width)}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#F3F4F6', backgroundColor: '#fff' }}>
-          <Text style={{ fontSize: 17, fontWeight: '700', color: '#111827' }}>{props.t.themesTitle}</Text>
-          <Pressable onPress={props.onClose} hitSlop={8}><X size={22} color={c.muted} /></Pressable>
+    <Modal visible={props.visible} animationType="slide" onRequestClose={props.onClose}>
+      <View style={{ flex: 1, backgroundColor: c.surface, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
+        <View className="flex-row items-center justify-between px-4 py-3.5 border-b border-border-soft bg-card">
+          <Text className="text-[17px] font-bold text-ink">{props.t.themesTitle}</Text>
+          <Pressable onPress={props.onClose} hitSlop={8} className="active:opacity-60"><X size={22} color={c.muted} /></Pressable>
         </View>
         {props.visible && pageW > 0 ? <ThemeCarousel {...props} pageW={pageW} /> : null}
       </View>

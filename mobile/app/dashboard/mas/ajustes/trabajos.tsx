@@ -7,6 +7,7 @@ import {
   JobAlertsSection,
   CrewModeSection,
   CrewFinderSection,
+  CommissionPaySection,
   JobItemTypesSection,
   JobPrivateOnInvoiceSection,
 } from '@/components/SettingsSections';
@@ -38,6 +39,8 @@ export default function TrabajosPage() {
         <CrewModeSection />
         <View className="h-px bg-border-soft -mx-6" />
         <CrewFinderSection />
+        <View className="h-px bg-border-soft -mx-6" />
+        <CommissionPaySection />
       </View>
     </SettingsPageWrapper>
   );

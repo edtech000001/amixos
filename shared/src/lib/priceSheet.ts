@@ -35,6 +35,10 @@ export interface PriceSheetItem {
   addonInline: boolean;
   sortOrder: number;
   active: boolean;
+  /** Commission pay (migration 291): what the business pays whoever brought
+   *  in the job, per line. null = none. */
+  commissionRate: number | null;
+  commissionMode: 'per_unit' | 'flat';
 }
 
 /** Row shape as stored in Supabase (snake_case). */
@@ -52,7 +56,15 @@ export interface PriceSheetRow {
   addon_inline?: boolean | null;
   sort_order: number;
   active: boolean;
+  commission_rate?: number | null;
+  commission_mode?: string | null;
 }
+
+/** price_sheet_items columns every price-sheet read needs. */
+export const PRICE_SHEET_SELECT = 'id, name, category, pricing_mode, unit_label, rate, state_rates, client_rates, match_terms, is_addon, addon_inline, sort_order, active';
+/** Same plus commission (migration 291) — callers fall back to PRICE_SHEET_SELECT
+ *  when the columns don't exist yet. */
+export const PRICE_SHEET_SELECT_COMMISSION = `${PRICE_SHEET_SELECT}, commission_rate, commission_mode`;
 
 export function rowToPriceSheetItem(r: PriceSheetRow): PriceSheetItem {
   return {
@@ -69,6 +81,8 @@ export function rowToPriceSheetItem(r: PriceSheetRow): PriceSheetItem {
     addonInline: r.addon_inline === true,
     sortOrder: r.sort_order ?? 0,
     active: r.active !== false,
+    commissionRate: r.commission_rate == null || !Number.isFinite(Number(r.commission_rate)) ? null : Number(r.commission_rate),
+    commissionMode: r.commission_mode === 'flat' ? 'flat' : 'per_unit',
   };
 }
 

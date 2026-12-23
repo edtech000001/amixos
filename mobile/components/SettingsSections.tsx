@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { fetchCommissionEnabled } from '@amixos/shared/lib/commissions';
 import { invalidateGmailSender } from '@amixos/shared/lib/gmailSend';
 import { View, Text, Pressable, Alert, TextInput, Image, Modal as RNModal, Linking, Platform, useWindowDimensions } from 'react-native';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
@@ -2003,6 +2004,49 @@ export function CrewFinderSection() {
       />
       <View className="bg-card rounded-2xl border border-border-soft px-4 py-3 flex-row items-center">
         <Text className="flex-1 text-sm text-ink">{t.toggleLabel}</Text>
+        <Toggle value={value} onValueChange={setValue} />
+      </View>
+      <StatusMsg msg={msg} />
+    </View>
+  );
+}
+
+// Commission pay (migration 291) — off by default. Read on its own so a
+// database without the column shows "off" instead of breaking the business row.
+export function CommissionPaySection() {
+  const supabase = createSupabaseClient();
+  const { business } = useApp();
+  const { t: full } = useLang();
+  const c = useThemeColors();
+  const t = full.dashboard.commissions;
+  const [value, setValue] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; isError: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!business?.id) return;
+    void fetchCommissionEnabled(supabase, business.id).then(on => { setValue(on); setSaved(on); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business?.id]);
+
+  const save = async () => {
+    if (!business) return;
+    setSaving(true);
+    setMsg(null);
+    const { error } = await supabase.from('businesses').update({ commission_enabled: value }).eq('id', business.id);
+    setSaving(false);
+    setMsg({ text: error ? t.saveError : t.saveSuccess, isError: !!error });
+    if (!error) setSaved(value);
+  };
+
+  useSettingsSaveAction({ dirty: value !== saved, saving, onSave: save });
+
+  return (
+    <View className="gap-3">
+      <SectionHeader icon={<Sliders size={18} color={c.primary} />} title={t.settingHeading} subtitle={t.settingSubtitle} />
+      <View className="bg-card rounded-2xl border border-border-soft px-4 py-3 flex-row items-center">
+        <Text className="flex-1 text-sm text-ink">{t.settingToggle}</Text>
         <Toggle value={value} onValueChange={setValue} />
       </View>
       <StatusMsg msg={msg} />

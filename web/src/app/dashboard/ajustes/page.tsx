@@ -121,6 +121,7 @@ import { BillThroughSettingCard } from '@/components/settings/BillThroughSetting
 import { AiConsentCard } from '@/components/settings/AiConsentCard';
 import { Tooltip } from '@amixos/shared/ui/Tooltip';
 import { fetchAllById } from '@amixos/shared/lib/supabaseFetch';
+import { fetchCommissionEnabled } from '@amixos/shared/lib/commissions';
 import {
   activePlanKey,
   isTrialExpired,
@@ -1900,6 +1901,23 @@ export default function AjustesPage() {
     setSavingItemTypes(false);
   };
 
+  // Commission pay (migration 291) — read on its own so a database without
+  // the column just shows "off" instead of breaking the business query.
+  const [commissionOn, setCommissionOn] = useState(false);
+  const [savingCommission, setSavingCommission] = useState(false);
+  useEffect(() => {
+    if (business?.id) void fetchCommissionEnabled(supabase, business.id).then(setCommissionOn);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business?.id]);
+  const saveCommission = async (value: boolean) => {
+    if (!business) return;
+    setCommissionOn(value); setSavingCommission(true);
+    const { error } = await supabase.from('businesses')
+      .update({ commission_enabled: value }).eq('id', business.id);
+    if (error) setCommissionOn(!value);
+    setSavingCommission(false);
+  };
+
   const saveCrewFinder = async (value: boolean) => {
     if (!business) return;
     setCrewFinderOn(value); setSavingCrewFinder(true);
@@ -2882,6 +2900,17 @@ export default function AjustesPage() {
                     <p className="text-xs text-faint mt-1">{t.crewFinderToggle.subtitle}</p>
                   </div>
                   <Toggle checked={crewFinderOn} onChange={() => saveCrewFinder(!crewFinderOn)} disabled={savingCrewFinder} />
+                </div>
+              </div>
+
+              {/* Commission pay — off by default; owner/admin (the database checks). */}
+              <div className="bg-card rounded-2xl border border-border-soft shadow-sm p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h2 className="text-base font-semibold text-ink">{full.dashboard.commissions.settingHeading}</h2>
+                    <p className="text-xs text-faint mt-1">{full.dashboard.commissions.settingSubtitle}</p>
+                  </div>
+                  <Toggle checked={commissionOn} onChange={() => saveCommission(!commissionOn)} disabled={savingCommission} />
                 </div>
               </div>
 

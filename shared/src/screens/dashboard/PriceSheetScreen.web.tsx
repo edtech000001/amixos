@@ -27,7 +27,10 @@ import {
   groupPriceItemsByCategory,
   priceUnitSuggestions,
   priceCategorySuggestions,
+  PRICE_SHEET_SELECT,
+  PRICE_SHEET_SELECT_COMMISSION,
 } from '../../lib/priceSheet';
+import { fetchCommissionEnabled, commissionLabel, type CommissionMode } from '../../lib/commissions';
 import { fetchPriceItemHistory, lastPriceChange, describePriceEntry, type PriceItemHistory } from '../../lib/priceHistory';
 import { formatDateLong, formatRelativeLong } from '../../lib/format';
 
@@ -74,6 +77,8 @@ interface Draft {
   matchTerms: string;
   isAddon: boolean;
   addonInline: boolean;
+  commissionRate: string;
+  commissionMode: CommissionMode;
 }
 
 
@@ -81,7 +86,7 @@ interface Draft {
 const HISTORY_PREVIEW = 5;
 
 const emptyDraft = (): Draft => ({
-  id: null, name: '', category: '', pricingMode: 'per_unit', unitLabel: '', rate: '', stateRates: [], clientRates: [], matchTerms: '', isAddon: false, addonInline: false,
+  id: null, name: '', category: '', pricingMode: 'per_unit', unitLabel: '', rate: '', stateRates: [], clientRates: [], matchTerms: '', isAddon: false, addonInline: false, commissionRate: '', commissionMode: 'per_unit',
 });
 
 export function PriceSheetScreen({ supabase, businessId, canManage: canManageProp, onGenerate, onCopyToOthers, sectionOrder, onSectionOrderChange, syncedFrom }: PriceSheetScreenProps) {
@@ -89,6 +94,11 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
   const canManage = canManageProp && !syncedFrom;
   const { t: full, locale } = useLang();
   const t = full.dashboard.settings.priceSheet;
+  const tc = full.dashboard.commissions;
+  // Commission pay (migration 291): the per-item Commission field only exists
+  // once the business turns it on.
+  const [commissionOn, setCommissionOn] = useState(false);
+  useEffect(() => { void fetchCommissionEnabled(supabase, businessId).then(setCommissionOn); }, [supabase, businessId]);
 
   const [items, setItems] = useState<PriceSheetItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -127,12 +137,11 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
   const fingerprint = useDataFingerprint(supabase, businessId, ['price_sheets']);
 
   const fetchRows = async (): Promise<PriceSheetRow[]> => {
-    const { data } = await supabase
-      .from('price_sheet_items')
-      .select('id, name, category, pricing_mode, unit_label, rate, state_rates, client_rates, match_terms, is_addon, addon_inline, sort_order, active')
-      .eq('business_id', businessId)
-      .order('sort_order')
-      .order('name');
+    const q = (cols: string) => supabase.from('price_sheet_items').select(cols)
+      .eq('business_id', businessId).order('sort_order').order('name');
+    let { data, error } = await q(PRICE_SHEET_SELECT_COMMISSION);
+    // Before migration 291 the commission columns don't exist.
+    if (error) ({ data } = await q(PRICE_SHEET_SELECT));
     return (data ?? []) as PriceSheetRow[];
   };
 
@@ -258,6 +267,8 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
     matchTerms: i.matchTerms.join(', '),
     isAddon: i.isAddon,
     addonInline: i.addonInline,
+    commissionRate: i.commissionRate == null ? '' : String(i.commissionRate),
+    commissionMode: i.commissionMode,
   });
 
   const openNew = () => setDraft(emptyDraft());
@@ -308,6 +319,11 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
       // Only a flat add-on can be inline; clear it otherwise so a per-unit or
       // non-add-on item never carries a stale inline flag.
       addon_inline: draft.isAddon && draft.pricingMode === 'flat' ? draft.addonInline : false,
+      // Only sent when the feature is on (the columns may not exist otherwise).
+      ...(commissionOn ? {
+        commission_rate: draft.commissionRate.trim() && Number.isFinite(parseFloat(draft.commissionRate)) ? parseFloat(draft.commissionRate) : null,
+        commission_mode: draft.commissionMode,
+      } : {}),
     };
     if (draft.id) await supabase.from('price_sheet_items').update(payload).eq('id', draft.id);
     else await supabase.from('price_sheet_items').insert({ ...payload, sort_order: items.length });
@@ -372,6 +388,9 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
         <p className="text-xs text-muted mt-1">
           {i.isAddon ? '+' : ''}{priceItemLabel(i, t.flatWord)}
         </p>
+        {commissionOn && i.commissionRate != null ? (
+          <p className="text-[11px] text-faint mt-0.5">{tc.itemLabel} {commissionLabel(i.commissionRate, i.commissionMode, i.unitLabel, tc.flatWord)}</p>
+        ) : null}
       </div>
       {canManage ? (
         <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
@@ -696,6 +715,27 @@ export function PriceSheetScreen({ supabase, businessId, canManage: canManagePro
               <input value={draft.rate} onChange={e => setDraft({ ...draft, rate: e.target.value.replace(/[^0-9.]/g, '') })} inputMode="decimal" placeholder="0.00"
                 className="w-full py-2 pl-1 text-sm focus:outline-none" />
             </div>
+
+            {/* Commission pay — per unit (× qty) or flat, independent of the price mode. */}
+            {commissionOn ? (
+              <div className="mb-4">
+                <label className="block text-sm font-semibold text-ink">{tc.itemLabel}</label>
+                <p className="text-[11px] text-faint mt-0.5 mb-2">{tc.itemHint}</p>
+                <div className="flex gap-2">
+                  <div className="flex-1 flex items-center rounded-xl border border-border px-3 focus-within:ring-2 focus-within:ring-primary">
+                    <span className="text-faint text-sm">$</span>
+                    <input value={draft.commissionRate} onChange={e => setDraft({ ...draft, commissionRate: e.target.value.replace(/[^0-9.]/g, '') })}
+                      inputMode="decimal" placeholder="0.00" className="w-full py-2 pl-1 text-sm focus:outline-none" />
+                  </div>
+                  {(['per_unit', 'flat'] as CommissionMode[]).map(m => (
+                    <button key={m} type="button" onClick={() => setDraft({ ...draft, commissionMode: m })}
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${draft.commissionMode === m ? 'bg-primary/10 border-primary text-primary' : 'bg-card border-border text-muted hover:bg-surface'}`}>
+                      {m === 'flat' ? tc.flat : draft.unitLabel.trim() ? tc.perUnit.replace('{{unit}}', draft.unitLabel.trim()) : t.modePerUnit}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             {/* Per-CLIENT price overrides — the picked client always pays this
                 rate for the item (beats state pricing). */}

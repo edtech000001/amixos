@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Settings,
   Store as StoreIcon,
+  HandCoins,
   ChevronRight,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -14,6 +15,8 @@ import { createSupabaseClient } from '@/lib/supabase';
 import { useEnabledModules } from '@amixos/shared/modules/useEnabledModules';
 import { can } from '@amixos/shared/lib/permissions';
 import { useDockApps } from '@/lib/useDockApps';
+import { useEffect, useState } from 'react';
+import { hasCommissionAccess } from '@amixos/shared/lib/commissions';
 
 interface MenuItem {
   key: string;
@@ -84,6 +87,15 @@ export default function MasMenu() {
       path: `/dashboard/mas/${a.key}`,
     }));
 
+  // My commissions (migration 291) — only for people who earn commission
+  // somewhere, or owners/admins of a business that pays it.
+  const isAdmin = currentRole === 'owner' || currentRole === 'admin';
+  const [showCommissions, setShowCommissions] = useState(false);
+  useEffect(() => {
+    void hasCommissionAccess(supabase, business?.id ?? null, isAdmin).then(setShowCommissions).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business?.id, isAdmin]);
+
   // Core tools + any enabled modules — the "what you do" group.
   const mainItems: MenuItem[] = [
     // Apps not pinned to the dock (Clientes, Trabajos, Facturas, Calendario,
@@ -92,6 +104,14 @@ export default function MasMenu() {
     // Enabled modules slot in after core nav so the "what's on" group is
     // contiguous. Empty when no modules are active.
     ...moduleItems,
+    {
+      key: 'comisiones',
+      label: t.dashboard.commissions.title,
+      description: t.dashboard.commissions.subtitle,
+      icon: HandCoins,
+      path: '/dashboard/mas/comisiones',
+      show: showCommissions,
+    },
   ].filter(item => item.show !== false);
 
   // Configuration surfaces — visually separated from the tools above.

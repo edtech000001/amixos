@@ -45,6 +45,7 @@ import { formatDateLong, formatDateTimeLong, formatTime12h, formatStamp, formatN
 import { formatProjectDuration } from '@amixos/shared/lib/duration';
 import { JobPhotosSection } from '@/components/jobs/JobPhotosSection';
 import { JobDocumentsSection } from '@/components/jobs/JobDocumentsSection';
+import { JobCommissionCard } from '@/components/jobs/JobCommissionCard';
 import { SignaturePad } from '@/components/SignaturePad';
 import { Tooltip } from '@amixos/shared/ui/Tooltip';
 import { fetchClientOwnEmails, resolveClientRecipients, mailtoHref } from '@amixos/shared/lib/clientRecipients';
@@ -1809,6 +1810,19 @@ export default function TrabajoDetailPage({ params }: { params: { id: string } }
           </div>
         </div>
         )}
+      </div>
+
+      {/* Commission pay (migration 291) — renders nothing when the business has it off. */}
+      <div className="mt-5 empty:hidden">
+        <JobCommissionCard
+          jobId={job.id}
+          businessId={job.business_id}
+          userId={user?.id ?? null}
+          // Crew (assigned-only view) never see commission, even on jobs they created.
+          canEdit={canEditDetails && can.seeAllJobs(currentRole)}
+          isAdmin={currentRole === 'owner' || currentRole === 'admin'}
+          refreshKey={items.map(i => `${i.id}:${i.quantity}`).join(',')}
+        />
       </div>
 
       {/* Photos */}
