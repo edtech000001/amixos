@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { InvoiceCommissionCard } from '@/components/InvoiceCommissionCard';
 import { ZoomableView } from '@/components/ZoomableView';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { customEmail, fetchEmailTemplates } from '@amixos/shared/lib/emailTemplates';
@@ -1533,6 +1534,9 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
         // only while this one isn't linked yet.
         onLinkExisting={invoice && canEdit && billTargets.length > 0 && !activeBillThrough(invoice.billedThrough)
           ? () => setTimeout(() => setLinkExistingOpen(true), 400) : undefined}
+        commissionSlot={business && invoice ? (
+          <InvoiceCommissionCard supabase={supabase} businessId={business.id} invoiceId={id} refreshKey={`${invoice.status}`} />
+        ) : null}
         remindersSlot={business && invoice ? (
           <InvoiceRemindersCard supabase={supabase} businessId={business.id} invoiceId={id} canEdit={canEdit} nameById={nameById} refreshToken={remindersToken} onSendReminder={() => sendInvoice({ reminder: true })} />
         ) : null}

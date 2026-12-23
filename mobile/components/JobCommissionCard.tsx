@@ -10,9 +10,11 @@ import { useThemeColors } from '@/lib/ThemeProvider';
 import { Select } from '@amixos/shared/ui';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
 import { formatDateLong, formatMoneyInput } from '@amixos/shared/lib/format';
+import { DatePicker } from '@amixos/shared/ui/DatePicker';
 import {
   loadJobCommission,
   setCommissionPaid,
+  paidDateISO,
   commissionLabel,
   formatCommissionMoney,
   type JobCommission,
@@ -41,6 +43,8 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
   const [busy, setBusy] = useState(false);
   // Brief "Saved" after the amount autosaves (on blur), so it's clear no button is needed.
   const [savedFlash, setSavedFlash] = useState(false);
+  // Mark paid asks for the date first (today by default); null = not asking.
+  const [askDay, setAskDay] = useState<string | null>(null);
 
   const load = async () => {
     const d = await loadJobCommission(supabase, businessId, jobId).catch(() => null);
@@ -77,16 +81,17 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
   const overrideDirty = typedOverride !== undefined && typedOverride !== data.override;
   // Live total: the typed amount while editing, else the saved/calculated one.
   const shownAmount = data.status !== 'paid' && isAdmin && typedOverride != null ? typedOverride : data.amount;
-  const setPaid = async (paid: boolean) => {
+  const setPaid = async (paid: boolean, day?: string) => {
+    setAskDay(null);
     setBusy(true);
-    const err = await setCommissionPaid(supabase, jobId, paid);
+    const err = await setCommissionPaid(supabase, jobId, paid, day);
     setBusy(false);
     if (err) Alert.alert('', t.actionError);
     await load();
   };
   const togglePaid = () => {
     // Marking paid freezes the server amount — save a typed one first.
-    if (data.status !== 'paid') { void saveOverride().then(() => setPaid(true)); return; }
+    if (data.status !== 'paid') { void saveOverride().then(() => setAskDay(paidDateISO(null))); return; }
     Alert.alert('', t.undoConfirm, [
       { text: full.common.buttons.cancel, style: 'cancel' },
       { text: t.undoPaid, style: 'destructive', onPress: () => void setPaid(false) },
@@ -169,7 +174,7 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
 
           <View className="flex-row items-center justify-between gap-3 pt-3 border-t border-border-soft">
             <Text className="text-base font-bold text-ink">{formatCommissionMoney(shownAmount)}</Text>
-            {(isAdmin || isEarner) && data.status !== 'waiting' ? (
+            {askDay === null && (isAdmin || isEarner) && data.status !== 'waiting' ? (
               <PressableScale key={data.status} scaleTo={0.97} onPress={togglePaid} disabled={busy}
                 className={data.status === 'paid' ? 'px-3 py-2 rounded-xl' : 'px-4 py-2 rounded-xl bg-primary'}>
                 <Text className={`text-sm font-semibold ${data.status === 'paid' ? 'text-muted' : 'text-white'}`}>
@@ -178,6 +183,20 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
               </PressableScale>
             ) : null}
           </View>
+          {/* Paid date is set once, here — fix a mistake with Undo. */}
+          {askDay !== null ? (
+            <View className="mt-3 gap-2">
+              <DatePicker label={t.paidOnLabel} value={askDay} onChange={v => setAskDay(v || askDay)} />
+              <View className="flex-row justify-end gap-2">
+                <PressableScale scaleTo={0.97} onPress={() => setAskDay(null)} className="px-3 py-2 rounded-xl">
+                  <Text className="text-sm font-semibold text-muted">{full.common.buttons.cancel}</Text>
+                </PressableScale>
+                <PressableScale scaleTo={0.97} onPress={() => void setPaid(true, askDay)} disabled={busy} className="px-4 py-2 rounded-xl bg-primary">
+                  <Text className="text-sm font-semibold text-white">{t.markPaid}</Text>
+                </PressableScale>
+              </View>
+            </View>
+          ) : null}
         </>
       ) : null}
     </View>

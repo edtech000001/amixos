@@ -14,11 +14,13 @@ import { useThemeColors } from '@/lib/ThemeProvider';
 import { markSectionVisitor } from '@/lib/sectionEntry';
 import { Select } from '@amixos/shared/ui';
 import { SkeletonList } from '@amixos/shared/ui/Skeleton';
+import { DatePicker } from '@amixos/shared/ui/DatePicker';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
 import { formatDateLong } from '@amixos/shared/lib/format';
 import {
   fetchCommissionRows,
   setCommissionPaid,
+  paidDateISO,
   commissionTotals,
   formatCommissionMoney,
   type CommissionRow,
@@ -43,6 +45,8 @@ export default function CommissionsScreen() {
   const [status, setStatus] = useState<CommissionStatus | 'all'>('all');
   const [company, setCompany] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Mark paid asks for the date first (today by default).
+  const [ask, setAsk] = useState<{ jobId: string; day: string } | null>(null);
 
   const load = async () => {
     try { setRows(await fetchCommissionRows(supabase)); } catch { setRows([]); }
@@ -54,15 +58,16 @@ export default function CommissionsScreen() {
   const companies = useMemo(() => commissionTotals(rows ?? []).byCompany, [rows]);
   const visible = inCompany.filter(r => status === 'all' || r.status === status);
 
-  const setPaid = async (r: CommissionRow, paid: boolean) => {
+  const setPaid = async (r: CommissionRow, paid: boolean, day?: string) => {
+    setAsk(null);
     setBusyId(r.job_id);
-    const err = await setCommissionPaid(supabase, r.job_id, paid);
+    const err = await setCommissionPaid(supabase, r.job_id, paid, day);
     setBusyId(null);
     if (err) Alert.alert('', t.actionError);
     await load();
   };
   const togglePaid = (r: CommissionRow) => {
-    if (r.status !== 'paid') { void setPaid(r, true); return; }
+    if (r.status !== 'paid') { setAsk({ jobId: r.job_id, day: paidDateISO(null) }); return; }
     Alert.alert('', t.undoConfirm, [
       { text: full.common.buttons.cancel, style: 'cancel' },
       { text: t.undoPaid, style: 'destructive', onPress: () => void setPaid(r, false) },
@@ -147,7 +152,7 @@ export default function CommissionsScreen() {
                     <View className="px-2 py-0.5 rounded-full" style={{ backgroundColor: sc.bg }}>
                       <Text className="text-[11px] font-semibold" style={{ color: sc.fg }}>{statusText}</Text>
                     </View>
-                    {r.status !== 'waiting' ? (
+                    {ask?.jobId !== r.job_id && r.status !== 'waiting' ? (
                       <PressableScale key={r.status} scaleTo={0.97} onPress={() => togglePaid(r)} disabled={busyId === r.job_id}
                         className={r.status === 'paid' ? 'px-3 py-1.5 rounded-xl' : 'px-3 py-1.5 rounded-xl bg-primary'}>
                         <Text className={`text-xs font-semibold ${r.status === 'paid' ? 'text-muted' : 'text-white'}`}>
@@ -156,6 +161,19 @@ export default function CommissionsScreen() {
                       </PressableScale>
                     ) : null}
                   </View>
+                  {ask?.jobId === r.job_id ? (
+                    <View className="mt-3 gap-2">
+                      <DatePicker label={t.paidOnLabel} value={ask.day} onChange={v => setAsk({ jobId: r.job_id, day: v || ask.day })} />
+                      <View className="flex-row justify-end gap-2">
+                        <PressableScale scaleTo={0.97} onPress={() => setAsk(null)} className="px-3 py-1.5 rounded-xl">
+                          <Text className="text-xs font-semibold text-muted">{full.common.buttons.cancel}</Text>
+                        </PressableScale>
+                        <PressableScale scaleTo={0.97} onPress={() => void setPaid(r, true, ask.day)} disabled={busyId === r.job_id} className="px-3 py-1.5 rounded-xl bg-primary">
+                          <Text className="text-xs font-semibold text-white">{t.markPaid}</Text>
+                        </PressableScale>
+                      </View>
+                    </View>
+                  ) : null}
                 </Pressable>
               );
             })}

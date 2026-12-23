@@ -13,9 +13,11 @@ import { useLang } from '@/i18n/LangProvider';
 import { alertMessage, confirm } from '@amixos/shared/ui/confirmBus';
 import { formatDateLong } from '@amixos/shared/lib/format';
 import { SkeletonList } from '@amixos/shared/ui/Skeleton';
+import { DatePicker } from '@amixos/shared/ui/DatePicker';
 import {
   fetchCommissionRows,
   setCommissionPaid,
+  paidDateISO,
   commissionTotals,
   formatCommissionMoney,
   type CommissionRow,
@@ -37,6 +39,8 @@ export default function CommissionsPage() {
   const [status, setStatus] = useState<CommissionStatus | 'all'>('all');
   const [company, setCompany] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Mark paid asks for the date first (today by default).
+  const [ask, setAsk] = useState<{ jobId: string; day: string } | null>(null);
 
   const load = async () => {
     try { setRows(await fetchCommissionRows(supabase)); } catch { setRows([]); }
@@ -49,10 +53,14 @@ export default function CommissionsPage() {
   const visible = inCompany.filter(r => status === 'all' || r.status === status);
 
   const togglePaid = async (r: CommissionRow) => {
-    const paid = r.status !== 'paid';
-    if (!paid && !(await confirm({ message: t.undoConfirm }))) return;
-    setBusyId(r.job_id);
-    const err = await setCommissionPaid(supabase, r.job_id, paid);
+    if (r.status !== 'paid') { setAsk({ jobId: r.job_id, day: paidDateISO(null) }); return; }
+    if (!(await confirm({ message: t.undoConfirm }))) return;
+    await applyPaid(r.job_id, false);
+  };
+  const applyPaid = async (jobId: string, paid: boolean, day?: string) => {
+    setAsk(null);
+    setBusyId(jobId);
+    const err = await setCommissionPaid(supabase, jobId, paid, day);
     setBusyId(null);
     if (err) void alertMessage({ message: t.actionError });
     await load();
@@ -115,7 +123,7 @@ export default function CommissionsPage() {
             ? t.paidOn.replace('{{date}}', formatDateLong(r.commission_paid_at, locale))
             : t[r.status];
           return (
-            <div key={r.job_id} className={`flex items-center gap-4 px-5 py-4 ${i ? 'border-t border-border-soft' : ''}`}>
+            <div key={r.job_id} className={`flex flex-wrap items-center gap-4 px-5 py-4 ${i ? 'border-t border-border-soft' : ''}`}>
               <div className="flex-1 min-w-0">
                 <p className="text-xs text-faint">
                   {[r.business_name, r.job_date ? formatDateLong(r.job_date, locale) : null, r.earner_id !== user?.id ? r.earner_name : null].filter(Boolean).join(' · ')}
@@ -132,7 +140,7 @@ export default function CommissionsPage() {
               <span className={`hidden sm:inline text-[11px] px-2 py-0.5 rounded-full font-semibold ${STATUS_CLS[r.status]}`}>{statusText}</span>
               <span className="text-sm font-bold text-ink w-24 text-right">{formatCommissionMoney(r.amount)}</span>
               <div className="w-28 text-right">
-                {r.status !== 'waiting' ? (
+                {ask?.jobId === r.job_id ? null : r.status !== 'waiting' ? (
                   <button type="button" onClick={() => togglePaid(r)} disabled={busyId === r.job_id}
                     className={r.status === 'paid'
                       ? 'px-3 py-1.5 rounded-xl text-xs font-semibold text-muted hover:bg-surface'
@@ -141,6 +149,15 @@ export default function CommissionsPage() {
                   </button>
                 ) : null}
               </div>
+              {ask?.jobId === r.job_id ? (
+                <div className="basis-full flex flex-wrap items-end justify-end gap-2">
+                  <div className="w-44"><DatePicker label={t.paidOnLabel} value={ask.day} onChange={v => setAsk({ jobId: r.job_id, day: v || ask.day })} /></div>
+                  <button type="button" onClick={() => setAsk(null)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold text-muted hover:bg-surface">{full.common.buttons.cancel}</button>
+                  <button type="button" onClick={() => void applyPaid(r.job_id, true, ask.day)} disabled={busyId === r.job_id}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary text-white hover:opacity-90 disabled:opacity-50">{t.markPaid}</button>
+                </div>
+              ) : null}
             </div>
           );
         })}

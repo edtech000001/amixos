@@ -9,9 +9,11 @@ import { createSupabaseClient } from '@/lib/supabase';
 import { useLang } from '@/i18n/LangProvider';
 import { alertMessage, confirm } from '@amixos/shared/ui/confirmBus';
 import { formatDateLong, formatMoneyInput } from '@amixos/shared/lib/format';
+import { DatePicker } from '@amixos/shared/ui/DatePicker';
 import {
   loadJobCommission,
   setCommissionPaid,
+  paidDateISO,
   commissionLabel,
   formatCommissionMoney,
   type JobCommission,
@@ -42,6 +44,8 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
   const [busy, setBusy] = useState(false);
   // Brief "Saved" after the amount autosaves (on blur), so it's clear no button is needed.
   const [savedFlash, setSavedFlash] = useState(false);
+  // Mark paid asks for the date first (today by default); null = not asking.
+  const [askDay, setAskDay] = useState<string | null>(null);
 
   const load = async () => {
     const d = await loadJobCommission(supabase, businessId, jobId).catch(() => null);
@@ -80,10 +84,18 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
   const shownAmount = data.status !== 'paid' && isAdmin && typedOverride != null ? typedOverride : data.amount;
   const togglePaid = async () => {
     const paid = data.status !== 'paid';
-    if (paid) await saveOverride(); // marking paid freezes the server amount — save a typed one first
-    if (!paid && !(await confirm({ message: t.undoConfirm }))) return;
+    if (paid) {
+      await saveOverride(); // marking paid freezes the server amount — save a typed one first
+      setAskDay(paidDateISO(null));
+      return;
+    }
+    if (!(await confirm({ message: t.undoConfirm }))) return;
+    await applyPaid(false);
+  };
+  const applyPaid = async (paid: boolean, day?: string) => {
+    setAskDay(null);
     setBusy(true);
-    const err = await setCommissionPaid(supabase, jobId, paid);
+    const err = await setCommissionPaid(supabase, jobId, paid, day);
     setBusy(false);
     if (err) void alertMessage({ message: t.actionError });
     await load();
@@ -158,7 +170,16 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
 
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-border-soft">
             <span className="text-base font-bold text-ink">{formatCommissionMoney(shownAmount)}</span>
-            {(isAdmin || isEarner) && data.status !== 'waiting' ? (
+            {askDay !== null ? (
+              // Paid date is set once, here — fix a mistake with Undo.
+              <div className="flex items-end gap-2">
+                <div className="w-44"><DatePicker label={t.paidOnLabel} value={askDay} onChange={v => setAskDay(v || askDay)} /></div>
+                <button type="button" onClick={() => setAskDay(null)}
+                  className="px-3 py-2 rounded-xl text-sm font-semibold text-muted hover:bg-surface">{full.common.buttons.cancel}</button>
+                <button type="button" onClick={() => void applyPaid(true, askDay)} disabled={busy}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold bg-primary text-white hover:opacity-90 disabled:opacity-50">{t.markPaid}</button>
+              </div>
+            ) : (isAdmin || isEarner) && data.status !== 'waiting' ? (
               <button type="button" onClick={togglePaid} disabled={busy}
                 className={data.status === 'paid'
                   ? 'px-3 py-1.5 rounded-xl text-sm font-semibold text-muted hover:bg-surface'

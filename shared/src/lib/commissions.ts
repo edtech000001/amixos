@@ -58,9 +58,17 @@ export async function fetchCommissionRows(supabase: SupabaseLike, businessId?: s
   return rows.map(r => ({ ...r, amount: Number(r.amount) || 0 }));
 }
 
-export async function setCommissionPaid(supabase: SupabaseLike, jobId: string, paid: boolean): Promise<string | null> {
-  const { error } = await supabase.rpc('set_commission_paid', { p_job_id: jobId, p_paid: paid });
+/** Mark paid (on `paidOn`, YYYY-MM-DD, default today) or undo. Re-marking a
+ *  paid job just moves its date (migration 292). */
+export async function setCommissionPaid(supabase: SupabaseLike, jobId: string, paid: boolean, paidOn?: string | null): Promise<string | null> {
+  const { error } = await supabase.rpc('set_commission_paid', { p_job_id: jobId, p_paid: paid, ...(paidOn ? { p_paid_on: paidOn } : {}) });
   return error ? error.message : null;
+}
+
+/** A paid stamp (timestamptz) as the local YYYY-MM-DD a date picker shows. */
+export function paidDateISO(ts: string | null | undefined): string {
+  const d = ts ? new Date(ts) : new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export interface CommissionTotals {
@@ -182,4 +190,15 @@ export async function hasCommissionAccess(supabase: SupabaseLike, businessId: st
   const { data, error } = await supabase.rpc('commission_rows', { p_business_id: null }).range(0, 0);
   if (!error && data?.length) return true;
   return !!businessId && isAdmin && (await fetchCommissionEnabled(supabase, businessId));
+}
+
+/** Commission rows for the jobs on one invoice — only what the caller may see
+ *  (their own, or all of it as owner/admin). Empty when none / feature off. */
+export async function fetchInvoiceCommission(supabase: SupabaseLike, businessId: string, invoiceId: string): Promise<CommissionRow[]> {
+  const { data: jobs, error } = await supabase.from('jobs').select('id')
+    .eq('invoice_id', invoiceId).not('commission_user_id', 'is', null);
+  const ids = ((jobs ?? []) as Array<{ id: string }>).map(j => j.id);
+  if (error || !ids.length) return [];
+  const { data } = await supabase.rpc('commission_rows', { p_business_id: businessId }).in('job_id', ids);
+  return ((data ?? []) as CommissionRow[]).map(r => ({ ...r, amount: Number(r.amount) || 0 }));
 }

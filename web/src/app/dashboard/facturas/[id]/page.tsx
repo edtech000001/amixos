@@ -2,6 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
+import { InvoiceCommissionCard } from '@/components/invoices/InvoiceCommissionCard';
 import { customEmail, fetchEmailTemplates } from '@amixos/shared/lib/emailTemplates';
 import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { buildInvoiceHtml, buildInvoiceViewModel } from '@amixos/shared/lib/invoiceTemplate';
@@ -1277,6 +1278,9 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
         jobTitles={Object.fromEntries(attachedJobs.map(j => [j.id, j.title]))}
         jobStates={Object.fromEntries(attachedJobs.filter(j => j.job_state).map(j => [j.id, j.job_state as string]))}
         jobDates={Object.fromEntries(attachedJobs.filter(j => j.scheduled_date).map(j => [j.id, j.scheduled_date as string]))}
+        commissionSlot={business && invoice ? (
+          <InvoiceCommissionCard supabase={supabase} businessId={business.id} invoiceId={id} refreshKey={`${invoice.status}`} />
+        ) : null}
         remindersSlot={business && invoice ? (
           <InvoiceRemindersCard supabase={supabase} businessId={business.id} invoiceId={id} canEdit={canEdit} nameById={nameById} refreshToken={remindersToken} onSendReminder={() => sendInvoice({ reminder: true })} />
         ) : null}

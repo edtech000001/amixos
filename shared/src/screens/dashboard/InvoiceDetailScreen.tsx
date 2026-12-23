@@ -233,6 +233,9 @@ export interface InvoiceDetailScreenProps {
   /** Payment-reminder log card (InvoiceRemindersCard) — rendered under the
    *  dates while the invoice is open (sent / overdue). Platform-owned. */
   remindersSlot?: ReactNode;
+  /** Commission on this invoice's jobs (migration 291) — platform-owned card,
+   *  renders nothing when there is none. */
+  commissionSlot?: ReactNode;
   /** This business's name — labels its own share when the invoice carries
    *  lines billed for another business. */
   businessName?: string;
@@ -311,6 +314,7 @@ export function InvoiceDetailScreen({
   jobStates,
   jobDates,
   remindersSlot,
+  commissionSlot,
   businessName,
   onBillThrough,
   onLinkExisting,
@@ -589,6 +593,8 @@ export function InvoiceDetailScreen({
           <Text className="text-sm text-ink mt-1">{invoice.internalNotes}</Text>
         </View>
       ) : null}
+
+      {commissionSlot}
 
       {/* Payment summary for a paid invoice with no itemized ledger rows
          (legacy / imported / simple mark-paid) — the ledger card below already
