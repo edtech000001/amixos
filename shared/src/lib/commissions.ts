@@ -7,7 +7,7 @@
 // lineCommission() mirrors its math so a job can show a live breakdown.
 
 import { fetchAll } from './supabaseFetch';
-import { tagInvoicePriceItems, type InvoiceLineItem } from './invoicing';
+import { tagInvoicePriceItems } from './invoicing';
 import { rowToPriceSheetItem, PRICE_SHEET_SELECT, type PriceSheetRow } from './priceSheet';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -162,9 +162,8 @@ export interface JobCommission {
  *  commission pay off (or the database predates migration 291). */
 export async function loadJobCommission(supabase: SupabaseLike, businessId: string, jobId: string): Promise<JobCommission | null> {
   if (!(await fetchCommissionEnabled(supabase, businessId))) return null;
-  const [{ data: job, error }, { data: items }, { data: roster }] = await Promise.all([
+  const [{ data: job, error }, { data: roster }] = await Promise.all([
     supabase.from('jobs').select('commission_user_id, commission_override, commission_paid_at, commission_paid_amount, invoice_id').eq('id', jobId).maybeSingle(),
-    supabase.from('job_items').select('id, description, quantity, price_item_id').eq('job_id', jobId).not('price_item_id', 'is', null),
     supabase.from('employees_roster').select('user_id, first_name, last_name, active').eq('business_id', businessId).not('user_id', 'is', null),
   ]);
   if (error || !job) return null;
@@ -172,29 +171,21 @@ export async function loadJobCommission(supabase: SupabaseLike, businessId: stri
   // win over job_items (same rule as job_commission_calc, migration 293).
   if (job.invoice_id) await tagInvoices(supabase, businessId, [job.invoice_id]);
   const { data: inv } = job.invoice_id
-    ? await supabase.from('invoices').select('status, line_items').eq('id', job.invoice_id).maybeSingle()
+    ? await supabase.from('invoices').select('status').eq('id', job.invoice_id).maybeSingle()
     : { data: null };
-  const invLines = ((Array.isArray(inv?.line_items) ? inv.line_items : []) as InvoiceLineItem[])
-    .map((l, idx) => ({ l, idx }))
-    .filter(({ l }) => l.job_id === jobId && l.price_item_id && !l.excluded);
-  const itemRows: Array<{ id: string; description: string | null; quantity: number | null; price_item_id: string }> = invLines.length
-    ? invLines.map(({ l, idx }) => ({ id: `inv-${idx}`, description: l.description, quantity: Number(l.priceBasis?.qty ?? l.qty) || 0, price_item_id: l.price_item_id as string }))
-    : (items ?? []);
-  const priceIds = Array.from(new Set(itemRows.map(i => i.price_item_id)));
-  const { data: prices } = priceIds.length
-    ? await supabase.from('price_sheet_items').select('id, name, unit_label, commission_rate, commission_mode').in('id', priceIds)
-    : { data: [] };
-  const byId = new Map<string, { name: string; unit_label: string | null; commission_rate: number | null; commission_mode: string | null }>(
-    ((prices ?? []) as Array<{ id: string; name: string; unit_label: string | null; commission_rate: number | null; commission_mode: string | null }>).map(p => [p.id, p]));
-  const lines: JobCommissionLine[] = [];
-  for (const it of itemRows) {
-    const p = byId.get(it.price_item_id);
-    if (!p || p.commission_rate == null) continue;
-    const mode: CommissionMode = p.commission_mode === 'flat' ? 'flat' : 'per_unit';
-    const rate = Number(p.commission_rate);
-    const quantity = Number(it.quantity) || 0;
-    lines.push({ id: it.id, description: it.description || p.name, quantity, rate, mode, unitLabel: p.unit_label, amount: lineCommission(rate, mode, quantity) });
-  }
+  // Per-line math lives in the database (job_commission_lines, migration 294):
+  // invoice lines else job items, at the rates in effect on the job's date.
+  const { data: lineRows } = await supabase.rpc('job_commission_lines', { p_job_id: jobId });
+  const lines: JobCommissionLine[] = ((lineRows ?? []) as Array<{ line_key: string; description: string | null; quantity: number; rate: number; mode: string; unit_label: string | null; amount: number }>)
+    .map(r => ({
+      id: r.line_key,
+      description: r.description ?? '',
+      quantity: Number(r.quantity) || 0,
+      rate: Number(r.rate) || 0,
+      mode: (r.mode === 'flat' ? 'flat' : 'per_unit') as CommissionMode,
+      unitLabel: r.unit_label,
+      amount: round2(Number(r.amount) || 0),
+    }));
   const calc = round2(lines.reduce((s, l) => s + l.amount, 0));
   const override = job.commission_override == null ? null : Number(job.commission_override);
   const paidAmount = job.commission_paid_amount == null ? null : Number(job.commission_paid_amount);
