@@ -9,7 +9,7 @@ import { createSupabaseClient } from '@/lib/supabase';
 import { useLang } from '@/i18n/LangProvider';
 import { alertMessage, confirm } from '@amixos/shared/ui/confirmBus';
 import { formatDateLong, formatMoneyInput } from '@amixos/shared/lib/format';
-import { DatePicker } from '@amixos/shared/ui/DatePicker';
+import { PaidDateModal } from '@/components/commissions/PaidDateModal';
 import {
   loadJobCommission,
   setCommissionPaid,
@@ -170,16 +170,7 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
 
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-border-soft">
             <span className="text-base font-bold text-ink">{formatCommissionMoney(shownAmount)}</span>
-            {askDay !== null ? (
-              // Paid date is set once, here — fix a mistake with Undo.
-              <div className="flex items-end gap-2">
-                <div className="w-44"><DatePicker label={t.paidOnLabel} value={askDay} onChange={v => setAskDay(v || askDay)} /></div>
-                <button type="button" onClick={() => setAskDay(null)}
-                  className="px-3 py-2 rounded-xl text-sm font-semibold text-muted hover:bg-surface">{full.common.buttons.cancel}</button>
-                <button type="button" onClick={() => void applyPaid(true, askDay)} disabled={busy}
-                  className="px-4 py-2 rounded-xl text-sm font-semibold bg-primary text-white hover:opacity-90 disabled:opacity-50">{t.markPaid}</button>
-              </div>
-            ) : (isAdmin || isEarner) && data.status !== 'waiting' ? (
+            {(isAdmin || isEarner) && data.status !== 'waiting' ? (
               <button type="button" onClick={togglePaid} disabled={busy}
                 className={data.status === 'paid'
                   ? 'px-3 py-1.5 rounded-xl text-sm font-semibold text-muted hover:bg-surface'
@@ -190,6 +181,8 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
           </div>
         </>
       ) : null}
+      <PaidDateModal open={askDay !== null} amount={shownAmount} saveLabel={t.markPaid}
+        onClose={() => setAskDay(null)} onSave={day => void applyPaid(true, day)} />
     </div>
   );
 }

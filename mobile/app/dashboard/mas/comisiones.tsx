@@ -14,7 +14,7 @@ import { useThemeColors } from '@/lib/ThemeProvider';
 import { markSectionVisitor } from '@/lib/sectionEntry';
 import { Select } from '@amixos/shared/ui';
 import { SkeletonList } from '@amixos/shared/ui/Skeleton';
-import { DatePicker } from '@amixos/shared/ui/DatePicker';
+import { PaidDateSheet } from '@/components/PaidDateSheet';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
 import { formatDateLong } from '@amixos/shared/lib/format';
 import {
@@ -152,7 +152,7 @@ export default function CommissionsScreen() {
                     <View className="px-2 py-0.5 rounded-full" style={{ backgroundColor: sc.bg }}>
                       <Text className="text-[11px] font-semibold" style={{ color: sc.fg }}>{statusText}</Text>
                     </View>
-                    {ask?.jobId !== r.job_id && r.status !== 'waiting' ? (
+                    {r.status !== 'waiting' ? (
                       <PressableScale key={r.status} scaleTo={0.97} onPress={() => togglePaid(r)} disabled={busyId === r.job_id}
                         className={r.status === 'paid' ? 'px-3 py-1.5 rounded-xl' : 'px-3 py-1.5 rounded-xl bg-primary'}>
                         <Text className={`text-xs font-semibold ${r.status === 'paid' ? 'text-muted' : 'text-white'}`}>
@@ -161,25 +161,15 @@ export default function CommissionsScreen() {
                       </PressableScale>
                     ) : null}
                   </View>
-                  {ask?.jobId === r.job_id ? (
-                    <View className="mt-3 gap-2">
-                      <DatePicker label={t.paidOnLabel} value={ask.day} onChange={v => setAsk({ jobId: r.job_id, day: v || ask.day })} />
-                      <View className="flex-row justify-end gap-2">
-                        <PressableScale scaleTo={0.97} onPress={() => setAsk(null)} className="px-3 py-1.5 rounded-xl">
-                          <Text className="text-xs font-semibold text-muted">{full.common.buttons.cancel}</Text>
-                        </PressableScale>
-                        <PressableScale scaleTo={0.97} onPress={() => void setPaid(r, true, ask.day)} disabled={busyId === r.job_id} className="px-3 py-1.5 rounded-xl bg-primary">
-                          <Text className="text-xs font-semibold text-white">{t.markPaid}</Text>
-                        </PressableScale>
-                      </View>
-                    </View>
-                  ) : null}
                 </Pressable>
               );
             })}
           </View>
         )}
       </ScrollView>
+      <PaidDateSheet open={!!ask} amount={rows?.find(r => r.job_id === ask?.jobId)?.amount ?? 0} saveLabel={t.markPaid}
+        onClose={() => setAsk(null)}
+        onSave={day => { const r = rows?.find(x => x.job_id === ask?.jobId); if (r) void setPaid(r, true, day); }} />
     </SafeAreaView>
   );
 }

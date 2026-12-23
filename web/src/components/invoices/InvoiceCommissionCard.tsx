@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { useLang } from '@/i18n/LangProvider';
 import { alertMessage, confirm } from '@amixos/shared/ui/confirmBus';
-import { DatePicker } from '@amixos/shared/ui/DatePicker';
+import { PaidDateModal } from '@/components/commissions/PaidDateModal';
 import { formatDateLong } from '@amixos/shared/lib/format';
 import {
   fetchInvoiceCommission,
@@ -69,15 +69,7 @@ export function InvoiceCommissionCard({ supabase, businessId, invoiceId, refresh
       {paidRows.length ? (
         <p className="text-xs text-green-600 font-semibold mt-1">{t.paidOn.replace('{{date}}', formatDateLong(paidRows[0].commission_paid_at ?? '', locale))}</p>
       ) : null}
-      {askDay !== null ? (
-        <div className="flex flex-wrap items-end justify-end gap-2 mt-3">
-          <div className="mr-auto w-48"><DatePicker label={t.paidOnLabel} value={askDay} onChange={v => setAskDay(v || askDay)} /></div>
-          <button type="button" onClick={() => setAskDay(null)}
-            className="px-3 py-1.5 rounded-xl text-sm font-semibold text-muted hover:bg-surface">{full.common.buttons.cancel}</button>
-          <button type="button" onClick={() => void setMany(owedRows, true, askDay)} disabled={busy}
-            className="px-4 py-1.5 rounded-xl text-sm font-semibold bg-primary text-white hover:opacity-90 disabled:opacity-50">{t.markAllPaid}</button>
-        </div>
-      ) : owedRows.length || paidRows.length ? (
+      {owedRows.length || paidRows.length ? (
         <div className="flex flex-wrap items-end justify-end gap-2 mt-3">
           {paidRows.length ? (
             <button type="button" onClick={undoAll} disabled={busy}
@@ -93,6 +85,8 @@ export function InvoiceCommissionCard({ supabase, businessId, invoiceId, refresh
           ) : null}
         </div>
       ) : null}
+      <PaidDateModal open={askDay !== null} amount={tot.owed} saveLabel={t.markAllPaid}
+        onClose={() => setAskDay(null)} onSave={day => void setMany(owedRows, true, day)} />
     </div>
   );
 }

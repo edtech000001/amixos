@@ -1764,6 +1764,7 @@ export type DashboardDict = {
     markPaid: string;
     markAllPaid: string;
     paidOnLabel: string;
+    markPaidTitle: string;
     undoAll: string;
     undoAllConfirm: string;
     undoPaid: string;
@@ -5480,6 +5481,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
       markPaid: 'Marcar pagada',
       markAllPaid: 'Marcar todo pagado',
       paidOnLabel: 'Pagada el',
+      markPaidTitle: 'Marcar comisión pagada',
       undoAll: 'Deshacer pagos',
       undoAllConfirm: '¿Marcar estas comisiones como no pagadas?',
       undoPaid: 'Deshacer',
@@ -9205,6 +9207,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
       markPaid: 'Mark paid',
       markAllPaid: 'Mark all paid',
       paidOnLabel: 'Paid on',
+      markPaidTitle: 'Mark commission paid',
       undoAll: 'Undo paid',
       undoAllConfirm: 'Mark these commissions as not paid?',
       undoPaid: 'Undo',

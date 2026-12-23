@@ -10,7 +10,7 @@ import { useThemeColors } from '@/lib/ThemeProvider';
 import { Select } from '@amixos/shared/ui';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
 import { formatDateLong, formatMoneyInput } from '@amixos/shared/lib/format';
-import { DatePicker } from '@amixos/shared/ui/DatePicker';
+import { PaidDateSheet } from '@/components/PaidDateSheet';
 import {
   loadJobCommission,
   setCommissionPaid,
@@ -174,7 +174,7 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
 
           <View className="flex-row items-center justify-between gap-3 pt-3 border-t border-border-soft">
             <Text className="text-base font-bold text-ink">{formatCommissionMoney(shownAmount)}</Text>
-            {askDay === null && (isAdmin || isEarner) && data.status !== 'waiting' ? (
+            {(isAdmin || isEarner) && data.status !== 'waiting' ? (
               <PressableScale key={data.status} scaleTo={0.97} onPress={togglePaid} disabled={busy}
                 className={data.status === 'paid' ? 'px-3 py-2 rounded-xl' : 'px-4 py-2 rounded-xl bg-primary'}>
                 <Text className={`text-sm font-semibold ${data.status === 'paid' ? 'text-muted' : 'text-white'}`}>
@@ -183,22 +183,10 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
               </PressableScale>
             ) : null}
           </View>
-          {/* Paid date is set once, here — fix a mistake with Undo. */}
-          {askDay !== null ? (
-            <View className="mt-3 gap-2">
-              <DatePicker label={t.paidOnLabel} value={askDay} onChange={v => setAskDay(v || askDay)} />
-              <View className="flex-row justify-end gap-2">
-                <PressableScale scaleTo={0.97} onPress={() => setAskDay(null)} className="px-3 py-2 rounded-xl">
-                  <Text className="text-sm font-semibold text-muted">{full.common.buttons.cancel}</Text>
-                </PressableScale>
-                <PressableScale scaleTo={0.97} onPress={() => void setPaid(true, askDay)} disabled={busy} className="px-4 py-2 rounded-xl bg-primary">
-                  <Text className="text-sm font-semibold text-white">{t.markPaid}</Text>
-                </PressableScale>
-              </View>
-            </View>
-          ) : null}
         </>
       ) : null}
+      <PaidDateSheet open={askDay !== null} amount={shownAmount} saveLabel={t.markPaid}
+        onClose={() => setAskDay(null)} onSave={day => void setPaid(true, day)} />
     </View>
   );
 }

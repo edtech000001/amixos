@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { View, Text, Alert } from 'react-native';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
-import { DatePicker } from '@amixos/shared/ui/DatePicker';
+import { PaidDateSheet } from '@/components/PaidDateSheet';
 import { formatDateLong } from '@amixos/shared/lib/format';
 import { useLang } from '@/lib/i18n/LangProvider';
 import {
@@ -73,19 +73,7 @@ export function InvoiceCommissionCard({ supabase, businessId, invoiceId, refresh
           {t.paidOn.replace('{{date}}', formatDateLong(paidRows[0].commission_paid_at ?? '', locale))}
         </Text>
       ) : null}
-      {askDay !== null ? (
-        <View className="mt-3 gap-2">
-          <DatePicker label={t.paidOnLabel} value={askDay} onChange={v => setAskDay(v || askDay)} />
-          <View className="flex-row justify-end gap-2">
-            <PressableScale scaleTo={0.97} onPress={() => setAskDay(null)} className="px-3 py-2 rounded-xl">
-              <Text className="text-sm font-semibold text-muted">{full.common.buttons.cancel}</Text>
-            </PressableScale>
-            <PressableScale scaleTo={0.97} onPress={() => void setMany(owedRows, true, askDay)} disabled={busy} className="px-4 py-2 rounded-xl bg-primary">
-              <Text className="text-sm font-semibold text-white">{t.markAllPaid}</Text>
-            </PressableScale>
-          </View>
-        </View>
-      ) : owedRows.length || paidRows.length ? (
+      {owedRows.length || paidRows.length ? (
         <View className="flex-row justify-end gap-2 mt-3">
           {paidRows.length ? (
             <PressableScale scaleTo={0.97} onPress={undoAll} disabled={busy} className="px-3 py-2 rounded-xl">
@@ -99,6 +87,8 @@ export function InvoiceCommissionCard({ supabase, businessId, invoiceId, refresh
           ) : null}
         </View>
       ) : null}
+      <PaidDateSheet open={askDay !== null} amount={tot.owed} saveLabel={t.markAllPaid}
+        onClose={() => setAskDay(null)} onSave={day => void setMany(owedRows, true, day)} />
     </View>
   );
 }

@@ -13,7 +13,7 @@ import { useLang } from '@/i18n/LangProvider';
 import { alertMessage, confirm } from '@amixos/shared/ui/confirmBus';
 import { formatDateLong } from '@amixos/shared/lib/format';
 import { SkeletonList } from '@amixos/shared/ui/Skeleton';
-import { DatePicker } from '@amixos/shared/ui/DatePicker';
+import { PaidDateModal } from '@/components/commissions/PaidDateModal';
 import {
   fetchCommissionRows,
   setCommissionPaid,
@@ -134,13 +134,16 @@ export default function CommissionsPage() {
                   <p className="text-sm font-semibold text-ink truncate">{title || '—'}</p>
                 )}
                 <p className="text-xs text-muted truncate">
-                  {[r.client_name, r.status === 'owed' && r.client_paid_at ? t.clientPaidOn.replace('{{date}}', formatDateLong(r.client_paid_at, locale)) : null].filter(Boolean).join(' · ')}
+                  {[r.client_name,
+                    r.status === 'owed' && r.client_paid_at ? t.clientPaidOn.replace('{{date}}', formatDateLong(r.client_paid_at, locale)) : null,
+                    r.status === 'paid' && r.commission_paid_at ? t.paidOn.replace('{{date}}', formatDateLong(r.commission_paid_at, locale)) : null,
+                  ].filter(Boolean).join(' · ')}
                 </p>
               </div>
               <span className={`hidden sm:inline text-[11px] px-2 py-0.5 rounded-full font-semibold ${STATUS_CLS[r.status]}`}>{statusText}</span>
               <span className="text-sm font-bold text-ink w-24 text-right">{formatCommissionMoney(r.amount)}</span>
               <div className="w-28 text-right">
-                {ask?.jobId === r.job_id ? null : r.status !== 'waiting' ? (
+                {r.status !== 'waiting' ? (
                   <button type="button" onClick={() => togglePaid(r)} disabled={busyId === r.job_id}
                     className={r.status === 'paid'
                       ? 'px-3 py-1.5 rounded-xl text-xs font-semibold text-muted hover:bg-surface'
@@ -149,19 +152,12 @@ export default function CommissionsPage() {
                   </button>
                 ) : null}
               </div>
-              {ask?.jobId === r.job_id ? (
-                <div className="basis-full flex flex-wrap items-end justify-end gap-2">
-                  <div className="w-44"><DatePicker label={t.paidOnLabel} value={ask.day} onChange={v => setAsk({ jobId: r.job_id, day: v || ask.day })} /></div>
-                  <button type="button" onClick={() => setAsk(null)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold text-muted hover:bg-surface">{full.common.buttons.cancel}</button>
-                  <button type="button" onClick={() => void applyPaid(r.job_id, true, ask.day)} disabled={busyId === r.job_id}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary text-white hover:opacity-90 disabled:opacity-50">{t.markPaid}</button>
-                </div>
-              ) : null}
             </div>
           );
         })}
       </div>
+      <PaidDateModal open={!!ask} amount={rows?.find(r => r.job_id === ask?.jobId)?.amount ?? 0} saveLabel={t.markPaid}
+        onClose={() => setAsk(null)} onSave={day => { if (ask) void applyPaid(ask.jobId, true, day); }} />
     </div>
   );
 }
