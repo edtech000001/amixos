@@ -34,8 +34,8 @@ export function InvoiceCommissionCard({ supabase, businessId, invoiceId, refresh
   if (!rows.length) return null;
 
   // One tap marks every Owed job on the invoice paid, whoever earns it.
-  // Only Owed rows — Waiting ones aren't earned until the client pays.
-  const owedRows = rows.filter(r => r.status === 'owed');
+  // Owed AND waiting — commission can be paid ahead of the client.
+  const owedRows = rows.filter(r => r.status !== 'paid');
   const paidRows = rows.filter(r => r.status === 'paid');
   // paid: true + day = mark paid on that day; paid: false = undo.
   const setMany = async (list: CommissionRow[], paid: boolean, day?: string) => {
@@ -85,7 +85,7 @@ export function InvoiceCommissionCard({ supabase, businessId, invoiceId, refresh
           ) : null}
         </div>
       ) : null}
-      <PaidDateModal open={askDay !== null} amount={tot.owed} saveLabel={t.markAllPaid}
+      <PaidDateModal open={askDay !== null} amount={Math.round((tot.owed + tot.waiting) * 100) / 100} saveLabel={t.markAllPaid}
         onClose={() => setAskDay(null)} onSave={day => void setMany(owedRows, true, day)} />
     </div>
   );

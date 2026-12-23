@@ -229,3 +229,56 @@ export async function fetchInvoiceCommission(supabase: SupabaseLike, businessId:
   const { data } = await supabase.rpc('commission_rows', { p_business_id: businessId }).in('job_id', ids);
   return ((data ?? []) as CommissionRow[]).map(r => ({ ...r, amount: Number(r.amount) || 0 }));
 }
+
+// ── My commissions: by invoice ──────────────────────────────────────────────
+
+export interface CommissionInvoiceGroup {
+  /** invoice id, or `none:<business>` for jobs not invoiced yet */
+  key: string;
+  invoiceId: string | null;
+  businessId: string;
+  businessName: string | null;
+  clients: string;
+  rows: CommissionRow[];
+  total: number;
+  owed: number;
+  waiting: number;
+  paid: number;
+  /** The newest job date in the group (list order). */
+  date: string | null;
+}
+
+/** Rows grouped by invoice (jobs without one: one "not invoiced" group per
+ *  company), newest first. */
+export function groupCommissionsByInvoice(rows: CommissionRow[]): CommissionInvoiceGroup[] {
+  const by = new Map<string, CommissionInvoiceGroup>();
+  for (const r of rows) {
+    const key = r.invoice_id ?? `none:${r.business_id}`;
+    const g = by.get(key) ?? {
+      key, invoiceId: r.invoice_id, businessId: r.business_id, businessName: r.business_name,
+      clients: '', rows: [], total: 0, owed: 0, waiting: 0, paid: 0, date: null,
+    };
+    g.rows.push(r);
+    g.total += r.amount;
+    g[r.status] += r.amount;
+    if (r.job_date && (!g.date || r.job_date > g.date)) g.date = r.job_date;
+    by.set(key, g);
+  }
+  return Array.from(by.values())
+    .map(g => ({
+      ...g,
+      clients: Array.from(new Set(g.rows.map(r => r.client_name).filter(Boolean))).join(', '),
+      total: round2(g.total), owed: round2(g.owed), waiting: round2(g.waiting), paid: round2(g.paid),
+    }))
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+}
+
+/** invoice id → invoice number (for the by-invoice view's titles). */
+export async function fetchInvoiceNumbers(supabase: SupabaseLike, ids: string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await supabase.from('invoices').select('id, invoice_number').in('id', ids.slice(i, i + 200));
+    for (const r of (data ?? []) as Array<{ id: string; invoice_number: string | null }>) if (r.invoice_number) out[r.id] = r.invoice_number;
+  }
+  return out;
+}

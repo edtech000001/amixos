@@ -175,7 +175,8 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
 
           <View className="flex-row items-center justify-between gap-3 pt-3 border-t border-border-soft">
             <Text className="text-base font-bold text-ink">{formatCommissionMoney(shownAmount)}</Text>
-            {(isAdmin || isEarner) && data.status !== 'waiting' ? (
+            {/* Waiting jobs too — commission can be paid ahead of the client. */}
+            {(isAdmin || isEarner) ? (
               <PressableScale key={data.status} scaleTo={0.97} onPress={togglePaid} disabled={busy}
                 className={data.status === 'paid' ? 'px-3 py-2 rounded-xl' : 'px-4 py-2 rounded-xl bg-primary'}>
                 <Text className={`text-sm font-semibold ${data.status === 'paid' ? 'text-muted' : 'text-white'}`}>

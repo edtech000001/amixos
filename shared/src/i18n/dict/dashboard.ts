@@ -1766,6 +1766,12 @@ export type DashboardDict = {
     markAllPaid: string;
     paidOnLabel: string;
     markPaidTitle: string;
+    totalsUnpaid: string;
+    viewByJob: string;
+    viewByInvoice: string;
+    notInvoiced: string;
+    jobsCount: string;
+    jobsCountOne: string;
     undoAll: string;
     undoAllConfirm: string;
     undoPaid: string;
@@ -5484,6 +5490,12 @@ export const dashboard: Record<Locale, DashboardDict> = {
       markAllPaid: 'Marcar todo pagado',
       paidOnLabel: 'Pagada el',
       markPaidTitle: 'Marcar comisión pagada',
+      totalsUnpaid: 'Por pagar + esperando',
+      viewByJob: 'Por trabajo',
+      viewByInvoice: 'Por factura',
+      notInvoiced: 'Sin factura todavía',
+      jobsCount: '{{n}} trabajos',
+      jobsCountOne: '1 trabajo',
       undoAll: 'Deshacer pagos',
       undoAllConfirm: '¿Marcar estas comisiones como no pagadas?',
       undoPaid: 'Deshacer',
@@ -9211,6 +9223,12 @@ export const dashboard: Record<Locale, DashboardDict> = {
       markAllPaid: 'Mark all paid',
       paidOnLabel: 'Paid on',
       markPaidTitle: 'Mark commission paid',
+      totalsUnpaid: 'Owed + waiting',
+      viewByJob: 'By job',
+      viewByInvoice: 'By invoice',
+      notInvoiced: 'Not invoiced yet',
+      jobsCount: '{{n}} jobs',
+      jobsCountOne: '1 job',
       undoAll: 'Undo paid',
       undoAllConfirm: 'Mark these commissions as not paid?',
       undoPaid: 'Undo',

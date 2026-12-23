@@ -22,6 +22,8 @@ import {
   setCommissionPaid,
   paidDateISO,
   commissionTotals,
+  groupCommissionsByInvoice,
+  fetchInvoiceNumbers,
   formatCommissionMoney,
   type CommissionRow,
   type CommissionStatus,
@@ -45,8 +47,11 @@ export default function CommissionsScreen() {
   const [status, setStatus] = useState<CommissionStatus | 'all'>('all');
   const [company, setCompany] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  // Mark paid asks for the date first (today by default).
-  const [ask, setAsk] = useState<{ jobId: string; day: string } | null>(null);
+  // Mark paid asks for the date first (today by default) — one job, or every
+  // owed job on an invoice.
+  const [ask, setAsk] = useState<{ jobIds: string[]; amount: number } | null>(null);
+  const [view, setView] = useState<'job' | 'invoice'>('job');
+  const [invNums, setInvNums] = useState<Record<string, string>>({});
 
   const load = async () => {
     try { setRows(await fetchCommissionRows(supabase)); } catch { setRows([]); }
@@ -57,20 +62,27 @@ export default function CommissionsScreen() {
   const totals = useMemo(() => commissionTotals(inCompany), [inCompany]);
   const companies = useMemo(() => commissionTotals(rows ?? []).byCompany, [rows]);
   const visible = inCompany.filter(r => status === 'all' || r.status === status);
+  const groups = useMemo(() => (view === 'invoice' ? groupCommissionsByInvoice(visible) : []), [view, visible]);
+  useEffect(() => {
+    if (view !== 'invoice') return;
+    const ids = Array.from(new Set((rows ?? []).map(r => r.invoice_id).filter((x): x is string => !!x && !invNums[x])));
+    if (ids.length) void fetchInvoiceNumbers(supabase, ids).then(m => setInvNums(prev => ({ ...prev, ...m })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, rows]);
 
-  const setPaid = async (r: CommissionRow, paid: boolean, day?: string) => {
+  const setPaid = async (jobIds: string[], paid: boolean, day?: string) => {
     setAsk(null);
-    setBusyId(r.job_id);
-    const err = await setCommissionPaid(supabase, r.job_id, paid, day);
+    setBusyId(jobIds[0] ?? null);
+    const errs = await Promise.all(jobIds.map(id => setCommissionPaid(supabase, id, paid, day)));
     setBusyId(null);
-    if (err) Alert.alert('', t.actionError);
+    if (errs.some(Boolean)) Alert.alert('', t.actionError);
     await load();
   };
   const togglePaid = (r: CommissionRow) => {
-    if (r.status !== 'paid') { setAsk({ jobId: r.job_id, day: paidDateISO(null) }); return; }
+    if (r.status !== 'paid') { setAsk({ jobIds: [r.job_id], amount: r.amount }); return; }
     Alert.alert('', t.undoConfirm, [
       { text: full.common.buttons.cancel, style: 'cancel' },
-      { text: t.undoPaid, style: 'destructive', onPress: () => void setPaid(r, false) },
+      { text: t.undoPaid, style: 'destructive', onPress: () => void setPaid([r.job_id], false) },
     ]);
   };
 
@@ -86,15 +98,19 @@ export default function CommissionsScreen() {
 
       <ScrollView className="flex-1" contentContainerClassName="px-5 pt-5 pb-32 gap-4"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
-        <View className="flex-row gap-2.5">
+        {/* 2×2: owed, waiting, the potential total (owed + waiting), paid this year. */}
+        <View className="flex-row flex-wrap" style={{ marginHorizontal: -5, rowGap: 10 }}>
           {([
             [t.totalsOwed, totals.owed, '#D97706'],
             [t.totalsWaiting, totals.waiting, c.ink],
+            [t.totalsUnpaid, Math.round((totals.owed + totals.waiting) * 100) / 100, c.primary],
             [t.totalsPaidYear, totals.paidThisYear, '#16A34A'],
           ] as const).map(([label, value, color]) => (
-            <View key={label} className="flex-1 bg-card rounded-2xl border border-border-soft p-3">
+            <View key={label} style={{ width: '50%', paddingHorizontal: 5 }}>
+            <View className="bg-card rounded-2xl border border-border-soft p-3">
               <Text className="text-[11px] font-semibold text-faint uppercase" numberOfLines={2}>{label}</Text>
               <Text className="text-base font-bold mt-1" style={{ color }} numberOfLines={1} adjustsFontSizeToFit>{formatCommissionMoney(value)}</Text>
+            </View>
             </View>
           ))}
         </View>
@@ -113,6 +129,17 @@ export default function CommissionsScreen() {
             );
           })}
         </ScrollView>
+        {/* By job / By invoice — highlight via style, not swapped classNames. */}
+        <View className="flex-row rounded-xl border border-border overflow-hidden self-start">
+          {(['job', 'invoice'] as const).map(v => (
+            <Pressable key={v} onPress={() => setView(v)} className="px-4 py-2"
+              style={{ backgroundColor: view === v ? c.primary : c.card }}>
+              <Text className="text-sm font-medium" style={{ color: view === v ? '#fff' : c.muted }}>
+                {v === 'job' ? t.viewByJob : t.viewByInvoice}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
         {companies.length > 1 ? (
           <Select value={company} onValueChange={setCompany} placeholder={t.allCompanies}
             options={[{ value: '', label: t.allCompanies }, ...companies.map(co => ({ value: co.businessId, label: co.name }))]} />
@@ -124,6 +151,42 @@ export default function CommissionsScreen() {
           <View className="py-12 items-center">
             <Text className="text-sm font-semibold text-ink">{t.empty}</Text>
             {rows.length === 0 ? <Text className="text-xs text-faint mt-1 text-center">{t.emptyHint}</Text> : null}
+          </View>
+        ) : view === 'invoice' ? (
+          <View className="bg-card rounded-2xl border border-border-soft overflow-hidden">
+            {groups.map((g, i) => {
+              // Owed AND waiting — commission can be paid ahead of the client.
+          const owedIds = g.rows.filter(r => r.status !== 'paid').map(r => r.job_id);
+              const title = g.invoiceId ? (invNums[g.invoiceId] ?? '…') : t.notInvoiced;
+              const here = g.businessId === business?.id && !!g.invoiceId;
+              const split = ([[t.totalsOwed, g.owed], [t.totalsWaiting, g.waiting], [t.paid, g.paid]] as const)
+                .filter(([, v]) => v > 0).map(([l, v]) => `${l} ${formatCommissionMoney(v)}`).join(' · ');
+              return (
+                <Pressable key={g.key} disabled={!here}
+                  onPress={() => { markSectionVisitor('facturas'); router.push(`/dashboard/facturas/${g.invoiceId}` as never); }}
+                  className={`px-4 py-3.5 active:bg-surface ${i ? 'border-t border-border-soft' : ''}`}>
+                  <View className="flex-row items-start gap-3">
+                    <View className="flex-1 min-w-0">
+                      <Text className="text-xs text-faint" numberOfLines={1}>
+                        {[g.businessName, g.date ? formatDateLong(g.date, locale) : null, (g.rows.length === 1 ? t.jobsCountOne : t.jobsCount.replace('{{n}}', String(g.rows.length)))].filter(Boolean).join(' · ')}
+                      </Text>
+                      <Text className="text-sm font-semibold text-ink" numberOfLines={1}>{title}</Text>
+                      {g.clients ? <Text className="text-xs text-muted" numberOfLines={1}>{g.clients}</Text> : null}
+                    </View>
+                    <Text className="text-sm font-bold text-ink">{formatCommissionMoney(g.total)}</Text>
+                  </View>
+                  <View className="flex-row items-center justify-between mt-2 gap-2">
+                    <Text className="text-xs text-faint flex-1" numberOfLines={2}>{split}</Text>
+                    {owedIds.length ? (
+                      <PressableScale scaleTo={0.97} onPress={() => setAsk({ jobIds: owedIds, amount: Math.round((g.owed + g.waiting) * 100) / 100 })} disabled={busyId !== null}
+                        className="px-3 py-1.5 rounded-xl bg-primary">
+                        <Text className="text-xs font-semibold text-white">{owedIds.length > 1 ? t.markAllPaid : t.markPaid}</Text>
+                      </PressableScale>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         ) : (
           <View className="bg-card rounded-2xl border border-border-soft overflow-hidden">
@@ -152,14 +215,12 @@ export default function CommissionsScreen() {
                     <View className="px-2 py-0.5 rounded-full" style={{ backgroundColor: sc.bg }}>
                       <Text className="text-[11px] font-semibold" style={{ color: sc.fg }}>{statusText}</Text>
                     </View>
-                    {r.status !== 'waiting' ? (
-                      <PressableScale key={r.status} scaleTo={0.97} onPress={() => togglePaid(r)} disabled={busyId === r.job_id}
-                        className={r.status === 'paid' ? 'px-3 py-1.5 rounded-xl' : 'px-3 py-1.5 rounded-xl bg-primary'}>
-                        <Text className={`text-xs font-semibold ${r.status === 'paid' ? 'text-muted' : 'text-white'}`}>
-                          {r.status === 'paid' ? t.undoPaid : t.markPaid}
-                        </Text>
-                      </PressableScale>
-                    ) : null}
+                    <PressableScale key={r.status} scaleTo={0.97} onPress={() => togglePaid(r)} disabled={busyId === r.job_id}
+                      className={r.status === 'paid' ? 'px-3 py-1.5 rounded-xl' : 'px-3 py-1.5 rounded-xl bg-primary'}>
+                      <Text className={`text-xs font-semibold ${r.status === 'paid' ? 'text-muted' : 'text-white'}`}>
+                        {r.status === 'paid' ? t.undoPaid : t.markPaid}
+                      </Text>
+                    </PressableScale>
                   </View>
                 </Pressable>
               );
@@ -167,9 +228,9 @@ export default function CommissionsScreen() {
           </View>
         )}
       </ScrollView>
-      <PaidDateSheet open={!!ask} amount={rows?.find(r => r.job_id === ask?.jobId)?.amount ?? 0} saveLabel={t.markPaid}
+      <PaidDateSheet open={!!ask} amount={ask?.amount ?? 0} saveLabel={(ask?.jobIds.length ?? 0) > 1 ? t.markAllPaid : t.markPaid}
         onClose={() => setAsk(null)}
-        onSave={day => { const r = rows?.find(x => x.job_id === ask?.jobId); if (r) void setPaid(r, true, day); }} />
+        onSave={day => { if (ask) void setPaid(ask.jobIds, true, day); }} />
     </SafeAreaView>
   );
 }
