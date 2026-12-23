@@ -152,7 +152,7 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
               <div className="flex items-center gap-2">
               <div className="flex items-center w-40 rounded-xl border border-border px-3 focus-within:ring-2 focus-within:ring-primary">
                 <span className="text-faint text-sm">$</span>
-                <input value={overrideText} inputMode="decimal" placeholder="—" disabled={busy}
+                <input value={overrideText} inputMode="decimal" placeholder={data.calculated ? formatMoneyInput(data.calculated.toFixed(2)) : '—'} disabled={busy}
                   onChange={e => setOverrideText(formatMoneyInput(e.target.value.replace(/[^0-9.,]/g, '')))}
                   onBlur={saveOverride}
                   onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}

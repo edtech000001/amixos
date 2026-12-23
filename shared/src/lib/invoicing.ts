@@ -66,6 +66,9 @@ export interface InvoiceLineItem {
   /** Summary of per-unit add-ons folded into this line's rate, shown as a small
    *  indicator under the line (e.g. "+Polly/Aluminum $0.50/ft"). */
   addonNote?: string | null;
+  /** The price-sheet item autoprice matched (commission pay reads its
+   *  commission rate, migration 293). Absent on hand-priced lines. */
+  price_item_id?: string | null;
   /** Quantity × rate before a bundled flat add-on (line billed 1 × total),
    *  shown above the add-on note: "1,275 × $3.25 = $4,143.75". */
   priceBasis?: { qty: number; rate: number } | null;
@@ -969,6 +972,33 @@ export interface AutopriceAmbiguous {
   options: { id: string; name: string }[];
 }
 
+type LineJobContext = Map<string, { job_state: string | null; custom_fields: Record<string, unknown> | null; context: string; cfText: string }>;
+
+/** Per-line state pricing + qty-from-custom-field + matcher text: each linked
+ *  job's state, custom fields and notes, in one query. */
+async function loadLineJobContext(supabase: Supa, lines: InvoiceLineItem[]): Promise<LineJobContext> {
+  const jobIds = Array.from(new Set(lines.map(l => l.job_id).filter(Boolean))) as string[];
+  const jobById: LineJobContext = new Map();
+  if (jobIds.length) {
+    const { data: jobs } = await supabase.from('jobs').select('id, job_state, custom_fields, title, description, worker_notes, internal_notes').in('id', jobIds);
+    for (const j of (jobs ?? []) as { id: string; job_state: string | null; custom_fields: Record<string, unknown> | null; title: string | null; description: string | null; worker_notes: string | null; internal_notes: string | null }[]) {
+      const cf = Object.values((j.custom_fields ?? {}) as Record<string, unknown>).map(String).join(' ');
+      jobById.set(j.id, {
+        job_state: j.job_state ?? null,
+        custom_fields: j.custom_fields ?? null,
+        // Extra text the matcher can use: title + description + BOTH note fields
+        // + custom field values — so a note like "Zimmatic" disambiguates two
+        // "Corner" items even when the line title is just the job name.
+        context: `${j.title ?? ''} ${j.description ?? ''} ${j.worker_notes ?? ''} ${j.internal_notes ?? ''} ${cf}`,
+        // Custom-field VALUES (Project Type etc.) — the higher-signal text that
+        // wins ties, so "Nuevo" beats an incidental "pivot"/"tower" in the title.
+        cfText: cf,
+      });
+    }
+  }
+  return jobById;
+}
+
 /** Sentinel `picks` value meaning "leave this line unpriced and price the rest".
  *  Without it a single undecidable tie blocked the whole run: the only way out
  *  of the picker was Cancel, which threw away every other line's price too. */
@@ -1005,27 +1035,7 @@ export async function autopriceInvoice(
     clientState = (cl as { state: string | null } | null)?.state ?? null;
   }
 
-  // Per-line state pricing + qty-from-custom-field: resolve each linked job's
-  // state and custom fields in one query.
-  const jobIds = Array.from(new Set(lines.map(l => l.job_id).filter(Boolean))) as string[];
-  const jobById = new Map<string, { job_state: string | null; custom_fields: Record<string, unknown> | null; context: string; cfText: string }>();
-  if (jobIds.length) {
-    const { data: jobs } = await supabase.from('jobs').select('id, job_state, custom_fields, title, description, worker_notes, internal_notes').in('id', jobIds);
-    for (const j of (jobs ?? []) as { id: string; job_state: string | null; custom_fields: Record<string, unknown> | null; title: string | null; description: string | null; worker_notes: string | null; internal_notes: string | null }[]) {
-      const cf = Object.values((j.custom_fields ?? {}) as Record<string, unknown>).map(String).join(' ');
-      jobById.set(j.id, {
-        job_state: j.job_state ?? null,
-        custom_fields: j.custom_fields ?? null,
-        // Extra text the matcher can use: title + description + BOTH note fields
-        // + custom field values — so a note like "Zimmatic" disambiguates two
-        // "Corner" items even when the line title is just the job name.
-        context: `${j.title ?? ''} ${j.description ?? ''} ${j.worker_notes ?? ''} ${j.internal_notes ?? ''} ${cf}`,
-        // Custom-field VALUES (Project Type etc.) — the higher-signal text that
-        // wins ties, so "Nuevo" beats an incidental "pivot"/"tower" in the title.
-        cfText: cf,
-      });
-    }
-  }
+  const jobById = await loadLineJobContext(supabase, lines);
 
   let matched = 0;
   let alreadyPriced = 0;
@@ -1069,6 +1079,7 @@ export async function autopriceInvoice(
       rate: priced.unitPrice,
       addonNote: priced.addonNote ?? null,
       priceBasis: priced.basis,
+      price_item_id: item.id,
       ...(li.job_id ? { edited: true } : {}),
     };
     // Flat add-ons → their own line(s), tagged with the base line's job_id so
@@ -1078,6 +1089,7 @@ export async function autopriceInvoice(
       qty: 1,
       rate: a.rate,
       addon: true,
+      price_item_id: a.id,
       ...(li.job_id ? { job_id: li.job_id, edited: true } : {}),
     }));
     return [base, ...flatLines];
@@ -1143,6 +1155,42 @@ export async function autopriceInvoice(
     return autopriceInvoice(supabase, opts, true);
   }
   return { matched, alreadyPriced, skipped, unmatched, ambiguous: [] };
+}
+
+/**
+ * Backfill for commission pay: lines autopriced before price_item_id was
+ * recorded carry a price but not WHICH price item. Re-run the same matcher
+ * and tag unique matches — prices, quantities and totals are untouched.
+ * Returns how many lines were tagged (0 = nothing to do / concurrent save).
+ */
+export async function tagInvoicePriceItems(supabase: Supa, invoiceId: string, items: PriceSheetItem[]): Promise<number> {
+  if (!items.length) return 0;
+  const { data: inv } = await supabase.from('invoices').select('id, line_items, updated_at').eq('id', invoiceId).maybeSingle();
+  const lines = ((inv?.line_items ?? []) as InvoiceLineItem[]);
+  const todo = lines.some(li => li.job_id && !li.addon && !li.price_item_id && (Number(li.rate) || 0) > 0);
+  if (!inv || !todo) return 0;
+  const jobById = await loadLineJobContext(supabase, lines);
+  const byName = new Map(items.map(i => [i.name.trim().toLowerCase(), i]));
+  let tagged = 0;
+  const next = lines.map(li => {
+    if (li.price_item_id || !li.job_id || (Number(li.rate) || 0) <= 0) return li;
+    // A split-off add-on line is named after its add-on item.
+    if (li.addon) {
+      const hit = byName.get((li.description ?? '').trim().toLowerCase());
+      if (!hit) return li;
+      tagged++;
+      return { ...li, price_item_id: hit.id };
+    }
+    const jctx = jobById.get(li.job_id);
+    const sug = suggestPriceItemDetailed(`${li.description ?? ''} ${jctx?.context ?? ''}`, items, jctx?.cfText);
+    if (!sug.pick) return li;
+    tagged++;
+    return { ...li, price_item_id: sug.pick.item.id };
+  });
+  if (!tagged) return 0;
+  const { data: hit } = await supabase.from('invoices').update({ line_items: next })
+    .eq('id', invoiceId).eq('updated_at', inv.updated_at).select('id');
+  return hit?.length ? tagged : 0;
 }
 
 /** Increment the trailing digit run of an invoice number, preserving padding:

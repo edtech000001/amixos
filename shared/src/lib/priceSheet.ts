@@ -167,7 +167,7 @@ export interface AutopricedLine {
   /** Flat add-ons that were NOT folded into the rate — only populated when
    *  `splitFlatAddons` is on, so the caller can emit each as its own line
    *  (keeps the base rate clean instead of smearing $600 into $/ft). */
-  flatAddons: { name: string; rate: number }[];
+  flatAddons: { id: string; name: string; rate: number }[];
   /** Set when a flat add-on was bundled into a per-unit line (billed 1 ×
    *  total): the measured quantity × per-unit rate BEFORE the flat fee, so the
    *  UI can show "1,275 × $3.25 = $4,143.75" above "+Loading Fee $600".
@@ -243,7 +243,7 @@ export function autopriceLine(
   // Notes summarize add-ons FOLDED into this line's rate/total (not the ones
   // split into their own line) — so the user can see what's baked in.
   const foldedNotes: string[] = [];
-  const splitFlat: { name: string; rate: number }[] = [];
+  const splitFlat: { id: string; name: string; rate: number }[] = [];
   for (const a of addons) {
     const r = applicableRate(a, ctx);
     if (a.pricingMode === 'flat') {
@@ -251,7 +251,7 @@ export function autopriceLine(
       // add-on isn't marked inline. Inline flat add-ons — and every flat add-on
       // in the job form (no splitting) — fold into the rate instead.
       if (opts?.splitFlatAddons && !a.addonInline) {
-        splitFlat.push({ name: a.name, rate: exact(r) });
+        splitFlat.push({ id: a.id, name: a.name, rate: exact(r) });
       } else {
         flatAddon += r;
         foldedNotes.push(addonLabel(a, r)); // bundled → explain the blended rate

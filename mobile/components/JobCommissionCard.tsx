@@ -155,7 +155,7 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
               <View className="flex-row items-center gap-2">
               <View className="flex-row items-center w-40 rounded-xl border border-border bg-card px-3">
                 <Text className="text-faint">$</Text>
-                <TextInput value={overrideText} editable={!busy} keyboardType="decimal-pad" placeholder="—" placeholderTextColor={c.faint}
+                <TextInput value={overrideText} editable={!busy} keyboardType="decimal-pad" placeholder={data.calculated ? formatMoneyInput(data.calculated.toFixed(2)) : '—'} placeholderTextColor={c.faint}
                   onChangeText={v => setOverrideText(formatMoneyInput(v.replace(/[^0-9.,]/g, '')))}
                   onEndEditing={saveOverride}
                   className="flex-1 py-2 pl-1 text-ink" style={{ fontSize: 16 }} />

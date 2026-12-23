@@ -7,6 +7,8 @@
 // lineCommission() mirrors its math so a job can show a live breakdown.
 
 import { fetchAll } from './supabaseFetch';
+import { tagInvoicePriceItems, type InvoiceLineItem } from './invoicing';
+import { rowToPriceSheetItem, PRICE_SHEET_SELECT, type PriceSheetRow } from './priceSheet';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SupabaseLike = any;
@@ -28,6 +30,7 @@ export interface CommissionRow {
   client_paid_at: string | null;
   commission_paid_at: string | null;
   job_date: string | null;
+  invoice_id: string | null;
 }
 
 /** Commission for one job line — same math as job_commission_calc(). */
@@ -53,9 +56,32 @@ export async function fetchCommissionEnabled(supabase: SupabaseLike, businessId:
 /** Every commission row the caller may see: their own across all businesses,
  *  plus every row of businesses they own/admin. `businessId` narrows to one. */
 export async function fetchCommissionRows(supabase: SupabaseLike, businessId?: string | null): Promise<CommissionRow[]> {
-  const rows = await fetchAll<CommissionRow>((from, to) =>
-    supabase.rpc('commission_rows', { p_business_id: businessId ?? null }).range(from, to));
-  return rows.map(r => ({ ...r, amount: Number(r.amount) || 0 }));
+  const get = async () => (await fetchAll<CommissionRow>((from, to) =>
+    supabase.rpc('commission_rows', { p_business_id: businessId ?? null }).range(from, to)))
+    .map(r => ({ ...r, amount: Number(r.amount) || 0 }));
+  const rows = await get();
+  // $0 unpaid rows may sit on invoices priced before lines recorded their
+  // price item — tag those once and re-read.
+  const byBiz = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (r.amount || r.status === 'paid' || !r.invoice_id) continue;
+    if (!byBiz.has(r.business_id)) byBiz.set(r.business_id, new Set());
+    byBiz.get(r.business_id)!.add(r.invoice_id);
+  }
+  let tagged = 0;
+  for (const [biz, invs] of Array.from(byBiz)) tagged += await tagInvoices(supabase, biz, Array.from(invs));
+  return tagged ? get() : rows;
+}
+
+/** Tag older invoice lines with the price item they were priced from
+ *  (tagInvoicePriceItems) using the business's active price sheet. */
+async function tagInvoices(supabase: SupabaseLike, businessId: string, invoiceIds: string[]): Promise<number> {
+  if (!invoiceIds.length) return 0;
+  const { data } = await supabase.from('price_sheet_items').select(PRICE_SHEET_SELECT).eq('business_id', businessId).eq('active', true);
+  const items = ((data ?? []) as PriceSheetRow[]).map(rowToPriceSheetItem);
+  let n = 0;
+  for (const id of invoiceIds) n += await tagInvoicePriceItems(supabase, id, items).catch(() => 0);
+  return n;
 }
 
 /** Mark paid (on `paidOn`, YYYY-MM-DD, default today) or undo. Re-marking a
@@ -124,6 +150,8 @@ export interface JobCommission {
   lines: JobCommissionLine[];
   /** What the job pays: frozen paid amount, else override, else the lines. */
   amount: number;
+  /** The price-sheet calculation alone (shown as the Set amount placeholder). */
+  calculated: number;
   status: CommissionStatus;
   /** People who can be picked (business members with an app account), named
    *  from their employee record. */
@@ -140,16 +168,22 @@ export async function loadJobCommission(supabase: SupabaseLike, businessId: stri
     supabase.from('employees_roster').select('user_id, first_name, last_name, active').eq('business_id', businessId).not('user_id', 'is', null),
   ]);
   if (error || !job) return null;
-  const itemRows = (items ?? []) as Array<{ id: string; description: string | null; quantity: number | null; price_item_id: string }>;
+  // Priced on the invoice? Its lines for this job are what was billed — they
+  // win over job_items (same rule as job_commission_calc, migration 293).
+  if (job.invoice_id) await tagInvoices(supabase, businessId, [job.invoice_id]);
+  const { data: inv } = job.invoice_id
+    ? await supabase.from('invoices').select('status, line_items').eq('id', job.invoice_id).maybeSingle()
+    : { data: null };
+  const invLines = ((Array.isArray(inv?.line_items) ? inv.line_items : []) as InvoiceLineItem[])
+    .map((l, idx) => ({ l, idx }))
+    .filter(({ l }) => l.job_id === jobId && l.price_item_id && !l.excluded);
+  const itemRows: Array<{ id: string; description: string | null; quantity: number | null; price_item_id: string }> = invLines.length
+    ? invLines.map(({ l, idx }) => ({ id: `inv-${idx}`, description: l.description, quantity: Number(l.priceBasis?.qty ?? l.qty) || 0, price_item_id: l.price_item_id as string }))
+    : (items ?? []);
   const priceIds = Array.from(new Set(itemRows.map(i => i.price_item_id)));
-  const [{ data: prices }, { data: inv }] = await Promise.all([
-    priceIds.length
-      ? supabase.from('price_sheet_items').select('id, name, unit_label, commission_rate, commission_mode').in('id', priceIds)
-      : Promise.resolve({ data: [] }),
-    job.invoice_id
-      ? supabase.from('invoices').select('status').eq('id', job.invoice_id).maybeSingle()
-      : Promise.resolve({ data: null }),
-  ]);
+  const { data: prices } = priceIds.length
+    ? await supabase.from('price_sheet_items').select('id, name, unit_label, commission_rate, commission_mode').in('id', priceIds)
+    : { data: [] };
   const byId = new Map<string, { name: string; unit_label: string | null; commission_rate: number | null; commission_mode: string | null }>(
     ((prices ?? []) as Array<{ id: string; name: string; unit_label: string | null; commission_rate: number | null; commission_mode: string | null }>).map(p => [p.id, p]));
   const lines: JobCommissionLine[] = [];
@@ -179,6 +213,7 @@ export async function loadJobCommission(supabase: SupabaseLike, businessId: stri
     clientPaid,
     lines,
     amount: paidAmount ?? override ?? calc,
+    calculated: calc,
     status: job.commission_paid_at ? 'paid' : clientPaid ? 'owed' : 'waiting',
     earners,
   };
@@ -199,6 +234,7 @@ export async function fetchInvoiceCommission(supabase: SupabaseLike, businessId:
     .eq('invoice_id', invoiceId).not('commission_user_id', 'is', null);
   const ids = ((jobs ?? []) as Array<{ id: string }>).map(j => j.id);
   if (error || !ids.length) return [];
+  await tagInvoices(supabase, businessId, [invoiceId]);
   const { data } = await supabase.rpc('commission_rows', { p_business_id: businessId }).in('job_id', ids);
   return ((data ?? []) as CommissionRow[]).map(r => ({ ...r, amount: Number(r.amount) || 0 }));
 }
