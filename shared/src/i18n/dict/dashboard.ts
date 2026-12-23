@@ -1751,6 +1751,7 @@ export type DashboardDict = {
     commissionTo: string;
     nobody: string;
     breakdownEmpty: string;
+    fixedAmountNote: string;
     override: string;
     overrideHint: string;
     waiting: string;
@@ -5468,6 +5469,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
       commissionTo: 'Comisión para',
       nobody: 'Nadie',
       breakdownEmpty: 'Ningún precio de este trabajo tiene comisión.',
+      fixedAmountNote: 'Monto fijo (reemplaza el cálculo de precios).',
       override: 'Monto fijo',
       overrideHint: 'Reemplaza el monto calculado. Vacío = calcular.',
       waiting: 'Esperando pago del cliente',
@@ -9194,6 +9196,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
       commissionTo: 'Commission to',
       nobody: 'No one',
       breakdownEmpty: 'No price on this job has a commission.',
+      fixedAmountNote: 'Fixed amount (replaces the price-sheet calculation).',
       override: 'Set amount',
       overrideHint: 'Replaces the calculated amount. Blank = calculate.',
       waiting: 'Waiting on client payment',

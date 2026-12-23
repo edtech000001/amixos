@@ -145,8 +145,9 @@ export function JobCommissionCard({ jobId, businessId, userId, canEdit, isAdmin,
               ))}
             </View>
           ) : (
-            <Text className="text-xs text-faint mb-3">{t.breakdownEmpty}</Text>
+            <Text className="text-xs text-faint mb-3">{data.override != null ? t.fixedAmountNote : t.breakdownEmpty}</Text>
           )}
+          {data.lines.length > 0 && data.override != null ? <Text className="text-xs text-faint mb-3">{t.fixedAmountNote}</Text> : null}
 
           {isAdmin && data.status !== 'paid' ? (
             <View className="mb-3">
