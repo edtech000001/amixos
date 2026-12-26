@@ -12,7 +12,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { createSupabaseClient } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
 import { fetchAllById } from '@amixos/shared/lib/supabaseFetch';
-import { computeTotals, insertInvoiceUnique, previewInvoiceNumber, type InvoiceLineItem } from '@amixos/shared/lib/invoicing';
+import { computeTotals, copyInvoiceLines, insertInvoiceUnique, previewInvoiceNumber, type InvoiceLineItem } from '@amixos/shared/lib/invoicing';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import type { InvoiceLang } from '@amixos/shared';
@@ -85,6 +85,8 @@ function NuevaFacturaContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get('edit');
+  // Duplicate: prefill from another invoice, but save as a NEW one (no client, number or dates copied).
+  const copyId = editId ? null : searchParams.get('copy');
 
   // Route guard: creating needs createInvoice, editing needs editInvoice. RLS
   // blocks the write regardless — this stops a read-only role from reaching the
@@ -138,7 +140,7 @@ function NuevaFacturaContent() {
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [loadingEdit, setLoadingEdit] = useState(!!editId);
+  const [loadingEdit, setLoadingEdit] = useState(!!(editId || copyId));
 
   // Default due date — runs once on a NEW invoice: if the business set a
   // default due window and the due date is still empty, set it to issue +
@@ -292,15 +294,26 @@ function NuevaFacturaContent() {
 
   // Edit mode: hydrate form from the existing invoice.
   useEffect(() => {
-    if (!editId || !business) return;
+    const sourceId = editId ?? copyId;
+    if (!sourceId || !business) return;
     let cancelled = false;
     (async () => {
       const [{ data: inv }, { data: links }] = await Promise.all([
-        supabase.from('invoices').select('*').eq('id', editId).single(),
-        supabase.from('invoice_clients').select('client_id').eq('invoice_id', editId),
+        supabase.from('invoices').select('*').eq('id', sourceId).single(),
+        supabase.from('invoice_clients').select('client_id').eq('invoice_id', sourceId),
       ]);
       if (cancelled) return;
-      if (inv) {
+      if (inv && copyId) {
+        setNotes(inv.notes ?? '');
+        const def = (business?.invoice_notes_default ?? '').trim();
+        setNotesMode(def && (inv.notes ?? '').trim() === def ? 'default' : 'custom');
+        setInternalNotes((inv as { internal_notes?: string | null }).internal_notes ?? '');
+        setTaxRate(inv.tax_rate ?? 0);
+        setLanguage((inv.language as InvoiceLang) ?? 'es');
+        setCustomFields((inv.custom_fields as Record<string, string> | null) ?? {});
+        const lineItems = await copyInvoiceLines(supabase, (inv.line_items as LineItem[] | null) ?? []);
+        setLines([...lineItems, { ...EMPTY_LINE }]);
+      } else if (inv) {
         setInvoiceNumber(inv.invoice_number ?? '');
         setIssueDate(inv.issue_date ?? todayLocalISO());
         setDueDate(inv.due_date ?? '');
@@ -324,7 +337,7 @@ function NuevaFacturaContent() {
       setLoadingEdit(false);
     })();
     return () => { cancelled = true; };
-  }, [editId, business]);
+  }, [editId, copyId, business]);
 
   const updateLine = (i: number, field: keyof LineItem, value: string | number) => {
     setLines(prev => {

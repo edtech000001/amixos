@@ -29,7 +29,7 @@ import {
 import { createSupabaseClient } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
 import { fetchAllById } from '@amixos/shared/lib/supabaseFetch';
-import { computeTotals, insertInvoiceUnique, previewInvoiceNumber, type InvoiceLineItem } from '@amixos/shared/lib/invoicing';
+import { computeTotals, copyInvoiceLines, insertInvoiceUnique, previewInvoiceNumber, type InvoiceLineItem } from '@amixos/shared/lib/invoicing';
 import { useLang } from '@/lib/i18n/LangProvider';
 import { useThemeColors } from '@/lib/ThemeProvider';
 import { useDirty, useUnsavedGuard } from '@/lib/useUnsavedGuard';
@@ -121,7 +121,7 @@ export function InvoiceForm({ embeddedEditId, onDone }: { embeddedEditId?: strin
   const showInSplit = useShowInSplit('facturas', onDone);
   // `client` comes from the client detail page's New invoice action, which
   // has always passed it — nothing here read it, so the picker opened empty.
-  const routeParams = useLocalSearchParams<{ edit?: string; client?: string; from?: string }>();
+  const routeParams = useLocalSearchParams<{ edit?: string; client?: string; from?: string; copy?: string }>();
   const { edit, client: clientParam, from } = embeddedEditId ? { edit: embeddedEditId, client: undefined, from: undefined } : routeParams;
   const supabase = createSupabaseClient();
   const insets = useSafeAreaInsets();
@@ -132,6 +132,8 @@ export function InvoiceForm({ embeddedEditId, onDone }: { embeddedEditId?: strin
   const tc = full.common;
 
   const editId = edit ?? null;
+  // Duplicate: prefill from another invoice, but save as a NEW one (no client, number or dates copied).
+  const copyId = editId || embeddedEditId ? null : (routeParams.copy ?? null);
 
   // Route guard: creating needs createInvoice, editing needs editInvoice. RLS
   // blocks the write regardless — this stops a read-only role from reaching the
@@ -142,7 +144,7 @@ export function InvoiceForm({ embeddedEditId, onDone }: { embeddedEditId?: strin
     if (!allowed) router.replace(`${sectionBase}` as never);
   }, [business, currentRole, editId, router]);
 
-  const [loadingEdit, setLoadingEdit] = useState(!!editId);
+  const [loadingEdit, setLoadingEdit] = useState(!!(editId || copyId));
 
   // Auto-filled with the next sequential number once the invoice count loads
   // (see effect below). Empty until then; the user can also type their own.
@@ -308,6 +310,23 @@ export function InvoiceForm({ embeddedEditId, onDone }: { embeddedEditId?: strin
         }
       }
 
+      if (copyId) {
+        const { data: inv } = await supabase.from('invoices').select('*').eq('id', copyId).single();
+        if (cancelled) return;
+        if (inv) {
+          setNotes(inv.notes ?? '');
+          const def = (business?.invoice_notes_default ?? '').trim();
+          setNotesMode(def && (inv.notes ?? '').trim() === def ? 'default' : 'custom');
+          setInternalNotes((inv as { internal_notes?: string | null }).internal_notes ?? '');
+          setTaxRate(inv.tax_rate ?? 0);
+          setLanguage((inv.language as InvoiceLang) ?? 'es');
+          setCustomFields((inv.custom_fields as Record<string, string> | null) ?? {});
+          const items = await copyInvoiceLines(supabase, (inv.line_items as InvoiceLineItem[] | null) ?? []);
+          setLines(items.length > 0 ? items.map((i) => ({ ...i, id: newId() })) : [newLine()]);
+        }
+        setLoadingEdit(false);
+      }
+
       if (editId) {
         const [{ data: inv }, { data: links }] = await Promise.all([
           supabase.from('invoices').select('*').eq('id', editId).single(),
@@ -346,7 +365,7 @@ export function InvoiceForm({ embeddedEditId, onDone }: { embeddedEditId?: strin
     return () => {
       cancelled = true;
     };
-  }, [business?.id, editId, locale]);
+  }, [business?.id, editId, copyId, locale]);
 
   // Auto-append a blank line when every row has a DESCRIPTION. Deliberately
   // not qty/price: a line without a description is dropped on save, so

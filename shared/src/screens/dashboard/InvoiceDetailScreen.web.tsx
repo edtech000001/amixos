@@ -21,6 +21,7 @@ import {
   Calendar,
   FileText,
   Pencil,
+  Copy,
   Trash2,
   Undo2,
   Ban,
@@ -156,6 +157,8 @@ export interface InvoiceDetailScreenProps {
   onShareLink?: () => void;
   /** Optional: open the edit form. Pencil icon hidden when not provided. */
   onEdit?: () => void;
+  /** Optional: open the new-invoice form prefilled from this one. */
+  onDuplicate?: () => void;
   /** Optional: trigger delete (caller handles confirm). Trash hidden when not provided. */
   onDelete?: () => void;
   /** Autoprice: fill in unpriced ($0) lines from the price sheet. Button hidden
@@ -276,6 +279,7 @@ export function InvoiceDetailScreen({
   onPrint,
   onShareLink,
   onEdit,
+  onDuplicate,
   onDelete,
   onMoveJob,
   onRemoveJob,
@@ -439,7 +443,7 @@ export function InvoiceDetailScreen({
           {/* The occasional actions live behind "…" the way they already do on
              mobile — the header had five text buttons plus four icons, which
              crowded out the ones used every time. */}
-          {(onAutoname || onBillThrough || onLinkExisting) && canEdit ? (
+          {((onAutoname || onBillThrough || onLinkExisting) && canEdit) || onDuplicate ? (
             <div className="relative mr-1">
               <Tooltip label={tInv.moreActionsTitle}>
                 <button
@@ -456,7 +460,17 @@ export function InvoiceDetailScreen({
                 <>
                   <div className="fixed inset-0 z-10" onClick={() => setMoreOpen(false)} />
                   <div className="absolute right-0 mt-2 w-max min-w-[16rem] bg-card rounded-2xl border border-border-soft shadow-lg overflow-hidden z-20">
-                    {onAutoname ? (
+                    {onDuplicate ? (
+                      <button
+                        type="button"
+                        onClick={() => { setMoreOpen(false); onDuplicate(); }}
+                        className="w-full flex items-center gap-3 px-4 py-3 hover:bg-surface text-left border-b border-border-soft"
+                      >
+                        <Copy size={16} className="text-muted shrink-0" />
+                        <span className="text-sm font-medium text-ink whitespace-nowrap">{tInv.duplicateBtn}</span>
+                      </button>
+                    ) : null}
+                    {onAutoname && canEdit ? (
                       <button
                         type="button"
                         onClick={() => { setMoreOpen(false); onAutoname(); }}
@@ -466,7 +480,7 @@ export function InvoiceDetailScreen({
                         <span className="text-sm font-medium text-ink whitespace-nowrap">{tInv.autonameBtn}</span>
                       </button>
                     ) : null}
-                    {onBillThrough ? (
+                    {onBillThrough && canEdit ? (
                       <button
                         type="button"
                         onClick={() => { setMoreOpen(false); onBillThrough(); }}
@@ -480,7 +494,7 @@ export function InvoiceDetailScreen({
                         </span>
                       </button>
                     ) : null}
-                    {onLinkExisting ? (
+                    {onLinkExisting && canEdit ? (
                       <button
                         type="button"
                         onClick={() => { setMoreOpen(false); onLinkExisting(); }}

@@ -1248,6 +1248,7 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
         onViewInvoice={onViewInvoice}
         onShareLink={onShareLink}
         onEdit={invoice && canEdit ? () => router.push(`/dashboard/facturas/nueva?edit=${id}`) : undefined}
+        onDuplicate={invoice && can.createInvoice(currentRole) ? () => router.push(`/dashboard/facturas/nueva?copy=${id}`) : undefined}
         onDelete={invoice && canDelete ? () => setDeleteOpen(true) : undefined}
         onAutoprice={invoice && canEdit && invoice.status === 'draft' && priceItems.length > 0 ? runAutoprice : undefined}
         onViewPrices={priceItems.some(p => p.active) ? () => setPricesOpen(true) : undefined}

@@ -22,6 +22,7 @@ import {
   Calendar,
   FileText,
   Pencil,
+  Copy,
   Trash2,
   Undo2,
   Ban,
@@ -160,6 +161,8 @@ export interface InvoiceDetailScreenProps {
   onShareLink?: () => void;
   /** Optional: open the edit form. Pencil icon hidden when not provided. */
   onEdit?: () => void;
+  /** Optional: open the new-invoice form prefilled from this one. */
+  onDuplicate?: () => void;
   /** Optional: trigger delete (caller handles confirm). Trash hidden when not provided. */
   onDelete?: () => void;
   /** Autoprice: fill in unpriced ($0) lines from the price sheet. Hidden when
@@ -287,6 +290,7 @@ export function InvoiceDetailScreen({
   onClearPrices,
   autopriceVerify,
   onEdit,
+  onDuplicate,
   onDelete,
   footerSlot,
   onMoveJob,
@@ -426,7 +430,7 @@ export function InvoiceDetailScreen({
           {onDelete ? (
             <Pressable onPress={onDelete} className="p-2 rounded-xl active:bg-red-500/10"><Trash2 size={18} color={c.danger} /></Pressable>
           ) : null}
-          {((onAutoprice || onAutoname || onClearPrices || onBillThrough || onLinkExisting) && canEdit) || onShareLink || onViewPrices ? (
+          {((onAutoprice || onAutoname || onClearPrices || onBillThrough || onLinkExisting) && canEdit) || onShareLink || onViewPrices || onDuplicate ? (
             <Pressable onPress={() => setMoreOpen(true)} className="p-2 rounded-xl active:bg-border-soft" accessibilityLabel={tInv.moreActionsTitle}>
               <MoreHorizontal size={18} color={c.muted} />
             </Pressable>
@@ -913,6 +917,12 @@ export function InvoiceDetailScreen({
               <Pressable onPress={() => { setMoreOpen(false); onViewPrices(); }} className="flex-row items-center gap-3 py-3.5 border-b border-border-soft active:opacity-60">
                 <View className="w-9 h-9 rounded-xl bg-border-soft items-center justify-center"><DollarSign size={18} color={c.muted} /></View>
                 <Text className="text-base text-ink font-medium">{tInv.clientPrices.viewBtn}</Text>
+              </Pressable>
+            ) : null}
+            {onDuplicate ? (
+              <Pressable onPress={() => { setMoreOpen(false); onDuplicate(); }} className="flex-row items-center gap-3 py-3.5 border-b border-border-soft active:opacity-60">
+                <View className="w-9 h-9 rounded-xl bg-border-soft items-center justify-center"><Copy size={18} color={c.muted} /></View>
+                <Text className="text-base text-ink font-medium">{tInv.duplicateBtn}</Text>
               </Pressable>
             ) : null}
             {onAutoprice && canEdit ? (

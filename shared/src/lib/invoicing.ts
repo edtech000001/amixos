@@ -11,7 +11,7 @@
 // These functions take a Supabase client instance (web or mobile) — both expose
 // the same PostgREST query builder, so one implementation serves both.
 
-import { invoiceDefaultLanguage, nextInvoiceNumber } from './invoiceTemplate';
+import { invoiceDefaultLanguage, nextInvoiceNumber, resolveLineDescriptions } from './invoiceTemplate';
 import type { InvoiceLang } from '../i18n/invoice';
 import { type PriceSheetItem, suggestPriceItemDetailed, extractQuantity, autopriceLine, matchingAddons, diagnosePriceMatches } from './priceSheet';
 import { US_STATE_NAME_TO_ABBR } from './usStates';
@@ -77,6 +77,20 @@ export interface InvoiceLineItem {
    *  belongs to the source business — revenue reports leave it out
    *  (invoices.passthrough_amount). Never printed; app-only tag. */
   passthrough?: PassthroughTag | null;
+}
+
+/** Lines for a duplicated invoice: same descriptions/prices, but not tied to
+ *  the original's jobs or billed-through source (the copy is for another client). */
+export async function copyInvoiceLines<T extends InvoiceLineItem>(supabase: Supa, items: T[]): Promise<T[]> {
+  // A job's only line displays the job's live title, not its stored text — copy what the invoice shows.
+  const jobIds = Array.from(new Set(items.map(l => l.job_id).filter((x): x is string => !!x)));
+  const titles: Record<string, string> = {};
+  if (jobIds.length) {
+    const { data } = await supabase.from('jobs').select('id, title').in('id', jobIds);
+    for (const j of (data ?? []) as { id: string; title: string | null }[]) if (j.title) titles[j.id] = j.title;
+  }
+  const names = resolveLineDescriptions(items, titles);
+  return items.map(({ job_id: _j, passthrough: _p, edited: _e, ...l }, i) => ({ ...l, description: names[i] }) as T);
 }
 
 /** Where a billed-through line came from. */

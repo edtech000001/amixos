@@ -1496,6 +1496,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
         onViewInvoice={invoice ? () => void viewInvoice() : undefined}
         onShareLink={invoice ? shareLink : undefined}
         onEdit={invoice && canEdit ? () => (onEditInPane ? onEditInPane() : (embedded ? router.push : router.replace)(`${sectionBase}/nueva?edit=${id}` as never)) : undefined}
+        onDuplicate={invoice && can.createInvoice(currentRole) ? () => setTimeout(() => router.push(`${sectionBase}/nueva?copy=${id}` as never), 300) : undefined}
         onDelete={invoice && canDelete ? confirmDelete : undefined}
         onAutoprice={invoice && canEdit && invoice.status === 'draft' && priceItems.length > 0 ? runAutoprice : undefined}
         // Delay past the more-actions sheet's dismissal — iOS refuses to

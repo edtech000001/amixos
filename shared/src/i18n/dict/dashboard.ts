@@ -484,6 +484,7 @@ export type DashboardDict = {
       tierNote: string;
     };
     autonameBtn: string;
+    duplicateBtn: string;
     autonameDone: string;
     autonameNone: string;
     lastEditedLabel: string;
@@ -4240,6 +4241,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
         tierNote: 'Precio especial de este cliente',
       },
       autonameBtn: 'Autonombre',
+      duplicateBtn: 'Duplicar factura',
       autonameDone: '{{count}} nombre(s) de trabajo actualizados.',
       autonameNone: 'Los nombres ya están correctos.',
       lastEditedLabel: 'Última edición',
@@ -7976,6 +7978,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
         tierNote: "This client's special price",
       },
       autonameBtn: 'Autoname',
+      duplicateBtn: 'Duplicate invoice',
       autonameDone: '{{count}} job name(s) updated.',
       autonameNone: 'Names already look good.',
       lastEditedLabel: 'Last edited',
