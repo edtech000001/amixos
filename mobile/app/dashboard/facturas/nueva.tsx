@@ -856,6 +856,24 @@ export function InvoiceForm({ embeddedEditId, onDone }: { embeddedEditId?: strin
                         placeholderTextColor={c.faint}
                         className="rounded-xl border border-border bg-card px-3 py-2 text-ink text-right" style={{ fontSize: 14 }} />
                     </View>
+                    {/* The decimal pad has no minus key — ± makes the line a deduction. */}
+                    {(() => {
+                      const raw = line.rateText ?? (line.rate ? String(line.rate) : '');
+                      const neg = raw.startsWith('-');
+                      return (
+                        <Pressable
+                          onPress={() => {
+                            const next = neg ? raw.slice(1) : raw ? `-${raw}` : '-';
+                            updateLine(line.id, 'rateText', next);
+                            updateLine(line.id, 'rate', parseFloat(next) || 0);
+                          }}
+                          accessibilityLabel="±"
+                          className={`w-11 py-2 items-center justify-center rounded-xl border active:opacity-80 ${neg ? 'bg-primary border-primary' : 'bg-card border-border'}`}
+                        >
+                          <Text className={`text-base font-bold ${neg ? 'text-white' : 'text-muted'}`}>±</Text>
+                        </Pressable>
+                      );
+                    })()}
                   </View>
                   {/* Total gets its own row: sharing one with qty + price
                       squeezed a seven-figure amount into a wrapped column. */}
