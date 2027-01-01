@@ -47,7 +47,7 @@ import { DatePicker } from '@amixos/shared/ui';
 import type { InvoiceLang } from '@amixos/shared';
 import { logAudit } from '@amixos/shared/lib/audit';
 import { renderInvoiceEmail } from '@amixos/shared/lib/invoiceEmail';
-import { sortInvoiceLinesByDate, detectLineSortDirection, setLineItemExcluded, removeJobFromInvoice, moveJobToInvoice, addJobsToInvoice, rebuildInvoiceLineItems, addManualLineItem, removeLineItemAt, updateLineItemAt, linkLineToJob, autopriceInvoice, AUTOPRICE_SKIP, normStateCode, type AutopriceAmbiguous, type InvoiceLineItem } from '@amixos/shared/lib/invoicing';
+import { sortInvoiceLinesByDate, unpricedLineCount, detectLineSortDirection, setLineItemExcluded, removeJobFromInvoice, moveJobToInvoice, addJobsToInvoice, rebuildInvoiceLineItems, addManualLineItem, removeLineItemAt, updateLineItemAt, linkLineToJob, autopriceInvoice, AUTOPRICE_SKIP, normStateCode, type AutopriceAmbiguous, type InvoiceLineItem } from '@amixos/shared/lib/invoicing';
 import { addonChoices, currentAddonIds, toggledRate, toggleInlineFlat, foldedFlat, addonSave } from '@amixos/shared/lib/lineAddons';
 import { applicableRate, priceItemLabel, rowToPriceSheetItem, groupPriceItemsByCategory, type PriceSheetItem, type PriceSheetRow } from '@amixos/shared/lib/priceSheet';
 import { fetchClientOwnEmails, resolveClientRecipients, joinRecipients } from '@amixos/shared/lib/clientRecipients';
@@ -1098,8 +1098,16 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
   // (default: the date it had before a "Mark as unsent", else today).
   const [markSentDate, setMarkSentDate] = useState<string | null>(null);
   const localDay = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const onScreenStatus = (status: 'sent' | 'paid' | 'draft' | 'total_loss') => {
-    if (status === 'sent' && invoice?.status === 'draft') { setMarkSentDate(invoice.sentAt ? localDay(invoice.sentAt) : todayLocalISO()); return; }
+  // Sending / marking sent with a $0 line is usually a forgotten price — ask first.
+  const okUnpriced = async () => {
+    const n = invoice ? unpricedLineCount(invoice.lineItems as InvoiceLineItem[]) : 0;
+    return n === 0 || confirmDialog({ message: tInv.jobsSection.unpricedConfirm.replace('{{n}}', String(n)), confirmText: tInv.jobsSection.unpricedContinue });
+  };
+  const onScreenStatus = async (status: 'sent' | 'paid' | 'draft' | 'total_loss') => {
+    if (status === 'sent' && invoice?.status === 'draft') {
+      if (!(await okUnpriced())) return;
+      setMarkSentDate(invoice.sentAt ? localDay(invoice.sentAt) : todayLocalISO()); return;
+    }
     void updateStatus(status);
   };
   const updateStatus = async (status: 'sent' | 'paid' | 'draft' | 'total_loss', sentOn?: string) => {
@@ -1295,6 +1303,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
   const sendInvoice = async (opts?: { resend?: boolean; reminder?: boolean }) => {
     if (opts?.reminder) opts = { ...opts, resend: true };
     if (!invoice) return;
+    if (!opts?.resend && !(await okUnpriced())) return;
     // Billed through another company: the client pays it on THAT company's
     // invoice — emailing this one too invites a double payment. Ask first.
     const via = activeBillThrough(invoice.billedThrough);
@@ -2119,22 +2128,27 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
               </ZoomableView>
             );
           })() : null}
-          {/* Action bar — nested Pressables keep taps off the close backdrop. */}
-          <View className="absolute bottom-12 left-0 right-0 flex-row justify-center gap-4">
+          {/* Solid dark pills (not see-through) so they show on a white check.
+              Rotate stays at the bottom for the thumb; X goes top-right where people look for it. */}
+          <View className="absolute bottom-12 left-0 right-0 flex-row justify-center">
             <Pressable
               onPress={() => void rotateViewPhoto()}
-              className="flex-row items-center gap-2 bg-white/15 px-5 py-3 rounded-full active:bg-white/25"
+              className="flex-row items-center gap-2 px-5 py-3 rounded-full active:opacity-80"
+              style={{ backgroundColor: 'rgba(0,0,0,0.7)' }}
             >
               <RotateCw size={18} color="#FFFFFF" />
               <Text className="text-white text-sm font-semibold">90°</Text>
             </Pressable>
-            <Pressable
-              onPress={() => setViewPhoto(null)}
-              className="flex-row items-center gap-2 bg-white/15 px-5 py-3 rounded-full active:bg-white/25"
-            >
-              <X size={18} color="#FFFFFF" />
-            </Pressable>
           </View>
+          <Pressable
+            onPress={() => setViewPhoto(null)}
+            hitSlop={8}
+            accessibilityLabel="Close"
+            className="w-11 h-11 items-center justify-center rounded-full active:opacity-80"
+            style={{ position: 'absolute', top: insets.top + 8, right: 16, backgroundColor: 'rgba(0,0,0,0.7)' }}
+          >
+            <X size={20} color="#FFFFFF" />
+          </Pressable>
         </GestureHandlerRootView>
       </RNModal>
 

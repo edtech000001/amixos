@@ -506,6 +506,8 @@ export type DashboardDict = {
       excludeHint: string;
       sortByDateBtn: string;
       clearPricesConfirm: string;
+      unpricedConfirm: string;
+      unpricedContinue: string;
       linkBtn: string;
       linkTitle: string;
       moveTitle: string;
@@ -4261,6 +4263,8 @@ export const dashboard: Record<Locale, DashboardDict> = {
         excludeHint: 'Excluir de la factura (temporal — los totales y el documento la omiten)',
         sortByDateBtn: 'Ordenar por fecha',
         clearPricesConfirm: '¿Borrar todos los precios de esta factura? Las líneas vuelven a $0 para que puedas volver a usar Autoprecio.',
+        unpricedConfirm: '{{n}} línea(s) no tienen precio ($0). ¿Continuar de todas formas?',
+        unpricedContinue: 'Continuar',
         linkBtn: 'Vincular',
         linkTitle: 'Vincular a un trabajo',
         moveTitle: 'Mover a otra factura',
@@ -7998,6 +8002,8 @@ export const dashboard: Record<Locale, DashboardDict> = {
         excludeHint: 'Exclude from invoice (temporary — totals and the document omit it)',
         sortByDateBtn: 'Sort by date',
         clearPricesConfirm: 'Clear all prices on this invoice? Lines reset to $0 so you can re-run Autoprice.',
+        unpricedConfirm: '{{n}} line(s) have no price ($0). Continue anyway?',
+        unpricedContinue: 'Continue',
         linkBtn: 'Link',
         linkTitle: 'Link to a job',
         moveTitle: 'Move to another invoice',

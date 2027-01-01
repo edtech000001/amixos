@@ -40,7 +40,7 @@ import { resolveConfig, type InvoiceBranding } from '@amixos/shared/lib/invoiceT
 import { signedUrl } from '@amixos/shared/lib/storageUrls';
 import { INVOICE_PAYMENT_BUCKET, paymentPhotoPath } from '@amixos/shared/lib/invoicePayments';
 import { autonameEnabled, autonameJobTitle, detectAutonameType } from '@amixos/shared/lib/autoname';
-import { sortInvoiceLinesByDate, detectLineSortDirection, setLineItemExcluded, removeJobFromInvoice, moveJobToInvoice, addJobsToInvoice, rebuildInvoiceLineItems, addManualLineItem, removeLineItemAt, updateLineItemAt, linkLineToJob, autopriceInvoice, AUTOPRICE_SKIP, normStateCode, type AutopriceAmbiguous, type InvoiceLineItem } from '@amixos/shared/lib/invoicing';
+import { sortInvoiceLinesByDate, unpricedLineCount, detectLineSortDirection, setLineItemExcluded, removeJobFromInvoice, moveJobToInvoice, addJobsToInvoice, rebuildInvoiceLineItems, addManualLineItem, removeLineItemAt, updateLineItemAt, linkLineToJob, autopriceInvoice, AUTOPRICE_SKIP, normStateCode, type AutopriceAmbiguous, type InvoiceLineItem } from '@amixos/shared/lib/invoicing';
 import { addonChoices, currentAddonIds, toggledRate, toggleInlineFlat, foldedFlat, addonSave } from '@amixos/shared/lib/lineAddons';
 import { applicableRate, priceItemLabel, rowToPriceSheetItem, groupPriceItemsByCategory, type PriceSheetItem, type PriceSheetRow } from '@amixos/shared/lib/priceSheet';
 import { fetchClientOwnEmails, resolveClientRecipients, joinRecipients } from '@amixos/shared/lib/clientRecipients';
@@ -53,6 +53,7 @@ import { usePasteImage } from '@/lib/usePasteImage';
 import { PasteHint } from '@/components/ui/PasteHint';
 import { secureShareToken } from '@amixos/shared/lib/shareToken';
 import { normalizeImageFile } from '@/lib/imageFile';
+import { resizeToJpeg } from '@/lib/photoUpload';
 
 // Check first — the default and most common method for these businesses.
 const PAY_METHODS = ['check', 'cash', 'card', 'transfer', 'zelle', 'cashapp', 'venmo', 'paypal', 'moneyOrder', 'other'] as const;
@@ -738,8 +739,16 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
   // (default: the date it had before a "Mark as unsent", else today).
   const [markSentDate, setMarkSentDate] = useState<string | null>(null);
   const localDay = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const onScreenStatus = (status: 'sent' | 'paid' | 'draft' | 'total_loss') => {
-    if (status === 'sent' && invoice?.status === 'draft') { setMarkSentDate(invoice.sentAt ? localDay(invoice.sentAt) : todayLocalISO()); return; }
+  // Sending / marking sent with a $0 line is usually a forgotten price — ask first.
+  const okUnpriced = async () => {
+    const n = invoice ? unpricedLineCount(invoice.lineItems as InvoiceLineItem[]) : 0;
+    return n === 0 || confirm({ message: tInv.jobsSection.unpricedConfirm.replace('{{n}}', String(n)), confirmText: tInv.jobsSection.unpricedContinue });
+  };
+  const onScreenStatus = async (status: 'sent' | 'paid' | 'draft' | 'total_loss') => {
+    if (status === 'sent' && invoice?.status === 'draft') {
+      if (!(await okUnpriced())) return;
+      setMarkSentDate(invoice.sentAt ? localDay(invoice.sentAt) : todayLocalISO()); return;
+    }
     void updateStatus(status);
   };
   const updateStatus = async (status: 'sent' | 'paid' | 'draft' | 'total_loss', sentOn?: string) => {
@@ -842,7 +851,9 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
       try {
         const uid = crypto.randomUUID();
         const path = paymentPhotoPath(business.id, uid);
-        const { error: upErr } = await supabase.storage.from(INVOICE_PAYMENT_BUCKET).upload(path, payPhotoFile, { upsert: false, contentType: payPhotoFile.type || 'image/jpeg' });
+        // Pasted images arrive as full-size PNGs (10-30 MB) — shrink like mobile does, still sharp enough to read a check.
+        const body = payPhotoFile.size > 1_500_000 ? (await resizeToJpeg(payPhotoFile, 2400, 0.85)) ?? payPhotoFile : payPhotoFile;
+        const { error: upErr } = await supabase.storage.from(INVOICE_PAYMENT_BUCKET).upload(path, body, { upsert: false, contentType: body.type || 'image/jpeg' });
         if (!upErr) photoPath = path;
         else void alertMessage({ message: `No se pudo subir la foto (el pago se guarda sin ella): ${upErr.message}` });
       } catch {
@@ -1072,6 +1083,7 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
   const sendInvoice = async (opts?: { resend?: boolean; reminder?: boolean }) => {
     if (opts?.reminder) opts = { ...opts, resend: true };
     if (!invoice) return;
+    if (!opts?.resend && !(await okUnpriced())) return;
     // Billed through another company: the client pays it on THAT company's
     // invoice — emailing this one too invites a double payment. Ask first.
     const via = activeBillThrough(invoice.billedThrough);
@@ -1686,20 +1698,23 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
             className={`max-w-full max-h-full object-contain transition-transform ${viewZoom > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in'}`}
             style={{ transform: `rotate(${viewPhoto.rotation}deg) scale(${viewZoom})` }} />
           <ZoomControls zoom={viewZoom} onChange={setViewZoom} />
-          <div className="absolute top-4 left-0 right-0 flex justify-center gap-3">
+          {/* Solid dark pills like the zoom bar — the old see-through ones vanished on a white check. X sits top-right where people look for it. */}
+          <div className="absolute top-4 right-4 z-10 flex items-center gap-2" onClick={e => e.stopPropagation()}>
             <button
               type="button"
-              onClick={e => { e.stopPropagation(); void rotateViewPhoto(); }}
-              className="flex items-center gap-2 bg-white/15 hover:bg-white/25 text-white px-5 py-2.5 rounded-full text-sm font-semibold"
+              onClick={() => void rotateViewPhoto()}
+              aria-label="Rotate"
+              className="h-10 flex items-center gap-2 rounded-full bg-black/70 hover:bg-black/85 text-white px-4 text-sm font-semibold"
             >
               <RotateCw size={16} /> 90°
             </button>
             <button
               type="button"
               onClick={() => setViewPhoto(null)}
-              className="flex items-center gap-2 bg-white/15 hover:bg-white/25 text-white px-4 py-2.5 rounded-full"
+              aria-label="Close"
+              className="w-10 h-10 flex items-center justify-center rounded-full bg-black/70 hover:bg-black/85 text-white"
             >
-              <X size={16} />
+              <X size={18} />
             </button>
           </div>
         </div>

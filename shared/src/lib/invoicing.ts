@@ -79,6 +79,11 @@ export interface InvoiceLineItem {
   passthrough?: PassthroughTag | null;
 }
 
+/** Lines that would print at $0 (forgot the price) — checked before sending. */
+export function unpricedLineCount(items: InvoiceLineItem[]): number {
+  return items.filter(l => !l.excluded && (l.description ?? '').trim() && !Number(l.rate)).length;
+}
+
 /** Lines for a duplicated invoice: same descriptions/prices, but not tied to
  *  the original's jobs or billed-through source (the copy is for another client). */
 export async function copyInvoiceLines<T extends InvoiceLineItem>(supabase: Supa, items: T[]): Promise<T[]> {
