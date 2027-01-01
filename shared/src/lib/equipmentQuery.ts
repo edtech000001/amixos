@@ -24,6 +24,8 @@ export interface EquipmentQueryParams {
   locationId?: string | null;
   /** Free-text search across name, make, model, plate, type. */
   search?: string;
+  /** Employees whose name matches `search` — equipment led by them matches too. */
+  searchEmployeeIds?: string[];
   cursor?: EquipmentCursor | null;
   pageSize?: number;
 }
@@ -35,6 +37,23 @@ export interface EquipmentPage<T extends { id: string; name: string }> {
 
 const escLike = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 const quoteVal = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+function searchFilter(term: string, employeeIds?: string[]): string {
+  const like = `%${escLike(term)}%`;
+  const cols = `name.ilike.${like},make.ilike.${like},model.ilike.${like},plate_number.ilike.${like},equipment_type.ilike.${like}`;
+  const ids = (employeeIds ?? []).filter(id => /^[0-9a-f-]{36}$/i.test(id));
+  return ids.length ? `${cols},assigned_employee_id.in.(${ids.join(',')})` : cols;
+}
+
+/** Employee ids whose "first last" name contains the search text. */
+export function employeeIdsMatching(
+  employees: { id: string; first_name: string | null; last_name: string | null }[],
+  search: string,
+): string[] {
+  const q = search.trim().toLowerCase();
+  if (!q) return [];
+  return employees.filter(e => `${e.first_name ?? ''} ${e.last_name ?? ''}`.toLowerCase().includes(q)).map(e => e.id);
+}
 
 /** Fetch one page of equipment. `select` MUST include `id, name` for the keyset. */
 export async function fetchEquipmentPage<T extends { id: string; name: string }>(
@@ -48,8 +67,7 @@ export async function fetchEquipmentPage<T extends { id: string; name: string }>
   let q = supabase.from('equipment').select(select).eq('business_id', params.businessId);
   if (params.locationId) q = q.eq('location_id', params.locationId);
   if (term) {
-    const like = `%${escLike(term)}%`;
-    q = q.or(`name.ilike.${like},make.ilike.${like},model.ilike.${like},plate_number.ilike.${like},equipment_type.ilike.${like}`);
+    q = q.or(searchFilter(term, params.searchEmployeeIds));
   }
   if (params.cursor) {
     const nm = quoteVal(params.cursor.name);
@@ -86,15 +104,14 @@ export async function fetchAllEquipmentMatching<T extends { id: string; name: st
 /** Total equipment matching the filters (for the header count). */
 export async function fetchEquipmentCount(
   supabase: AnySupabase,
-  params: Pick<EquipmentQueryParams, 'businessId' | 'locationId' | 'search'>,
+  params: Pick<EquipmentQueryParams, 'businessId' | 'locationId' | 'search' | 'searchEmployeeIds'>,
 ): Promise<number> {
   const term = params.search?.trim() ?? '';
   let q = supabase.from('equipment').select('id', { count: 'exact', head: true })
     .eq('business_id', params.businessId);
   if (params.locationId) q = q.eq('location_id', params.locationId);
   if (term) {
-    const like = `%${escLike(term)}%`;
-    q = q.or(`name.ilike.${like},make.ilike.${like},model.ilike.${like},plate_number.ilike.${like},equipment_type.ilike.${like}`);
+    q = q.or(searchFilter(term, params.searchEmployeeIds));
   }
   const { count } = await q;
   return count ?? 0;

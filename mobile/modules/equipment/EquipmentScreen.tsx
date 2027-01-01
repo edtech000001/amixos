@@ -88,6 +88,7 @@ import {
   fetchEquipmentPage,
   fetchAllEquipmentMatching,
   fetchEquipmentCount,
+  employeeIdsMatching,
   equipmentNeedsAll,
   type EquipmentCursor,
   type EquipmentQueryParams,
@@ -629,7 +630,7 @@ export default function EquipmentScreen() {
     // A quick filter buckets client-side, so (like grouping) it needs every
     // matching row — a filtered page-1 would silently miss later pages.
     const needsAll = equipmentNeedsAll(groupBy, searching) || equipmentViewNeedsAll(view);
-    const base: EquipmentQueryParams = { businessId: business.id, locationId: activeLocationId ?? null, search: debouncedSearch };
+    const base: EquipmentQueryParams = { businessId: business.id, locationId: activeLocationId ?? null, search: debouncedSearch, searchEmployeeIds: employeeIdsMatching(employees, debouncedSearch) };
     paramsRef.current = base;
     modeRef.current = needsAll ? 'all' : 'page';
     setLoading(true);
@@ -719,7 +720,8 @@ export default function EquipmentScreen() {
       if (afterId) q = q.gt('id', afterId);
       return q;
     });
-    setEmployees(data);
+    // A–Z by name for the assignee picker.
+    setEmployees(data.sort((a, b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`)));
   }, [business, supabase]);
 
   useEffect(() => { loadEmployees(); }, [loadEmployees]);
@@ -754,14 +756,16 @@ export default function EquipmentScreen() {
     const base = viewFiltered ? equipment.filter((e) => equipmentMatchesView(e, view)) : equipment;
     const q = search.trim().toLowerCase();
     if (!q) return base;
+    const leads = new Set(employeeIdsMatching(employees, q));
     return base.filter((e) =>
       e.name.toLowerCase().includes(q) ||
+      (!!e.assigned_employee_id && leads.has(e.assigned_employee_id)) ||
       (e.make ?? '').toLowerCase().includes(q) ||
       (e.model ?? '').toLowerCase().includes(q) ||
       (e.plate_number ?? '').toLowerCase().includes(q) ||
       (e.equipment_type ?? '').toLowerCase().includes(q),
     );
-  }, [equipment, search, view, viewFiltered]);
+  }, [equipment, search, view, viewFiltered, employees]);
 
   // Grouped sections (or a single flat section when grouping is off / searching).
   const sections = useMemo(

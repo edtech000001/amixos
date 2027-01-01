@@ -29,6 +29,7 @@ import {
   Save,
   RotateCw,
   ChevronLeft,
+  ChevronDown,
   Images,
   ChevronRight,
   Check,
@@ -56,6 +57,7 @@ import {
   fetchEquipmentPage,
   fetchAllEquipmentMatching,
   fetchEquipmentCount,
+  employeeIdsMatching,
   equipmentNeedsAll,
   type EquipmentCursor,
   type EquipmentQueryParams,
@@ -283,6 +285,15 @@ export default function EquipmentModule() {
   const [modal, setModal] = useState<'add' | 'edit' | 'detail' | null>(null);
   const [selected, setSelected] = useState<Equipment | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [assignSearch, setAssignSearch] = useState('');
+  const assignRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!assignOpen) return;
+    const onDown = (e: MouseEvent) => { if (!assignRef.current?.contains(e.target as Node)) { setAssignOpen(false); setAssignSearch(''); } };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [assignOpen]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [photos, setPhotos] = useState<EquipmentPhoto[]>([]);
@@ -375,7 +386,7 @@ export default function EquipmentModule() {
     // A quick filter buckets client-side, so (like grouping) it needs every
     // matching row — a filtered page-1 would silently miss later pages.
     const needsAll = equipmentNeedsAll(groupBy, debouncedSearch.trim().length > 0) || equipmentViewNeedsAll(view);
-    const base: EquipmentQueryParams = { businessId: business.id, locationId: activeLocationId ?? null, search: debouncedSearch };
+    const base: EquipmentQueryParams = { businessId: business.id, locationId: activeLocationId ?? null, search: debouncedSearch, searchEmployeeIds: employeeIdsMatching(employees, debouncedSearch) };
     paramsRef.current = base;
     modeRef.current = needsAll ? 'all' : 'page';
     setLoading(true);
@@ -458,7 +469,8 @@ export default function EquipmentModule() {
       if (afterId) q = q.gt('id', afterId);
       return q;
     });
-    setEmployees(data);
+    // A–Z by name for the assignee picker.
+    setEmployees(data.sort((a, b) => `${a.first_name} ${a.last_name}`.localeCompare(`${b.first_name} ${b.last_name}`)));
   }, [business, supabase]);
 
   useEffect(() => { loadEmployees(); }, [loadEmployees]);
@@ -546,15 +558,17 @@ export default function EquipmentModule() {
     const base = viewFiltered ? equipment.filter(e => equipmentMatchesView(e, view)) : equipment;
     const q = search.trim().toLowerCase();
     if (!q) return base;
+    const leads = new Set(employeeIdsMatching(employees, q));
     return base.filter(e =>
       e.name.toLowerCase().includes(q) ||
+      (!!e.assigned_employee_id && leads.has(e.assigned_employee_id)) ||
       (e.make ?? '').toLowerCase().includes(q) ||
       (e.model ?? '').toLowerCase().includes(q) ||
       (e.plate_number ?? '').toLowerCase().includes(q) ||
       (e.equipment_type ?? '').toLowerCase().includes(q),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [equipment, search, view, viewFiltered]);
+  }, [equipment, search, view, viewFiltered, employees]);
 
   // Group-by — persists across navigation + refresh, scoped per business so it
   // doesn't carry across companies.
@@ -1174,14 +1188,45 @@ export default function EquipmentModule() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3.5">
             <div className="flex flex-col gap-1.5">
               <label className="text-sm font-medium text-ink">{t.assignedToLabel}</label>
-              <select value={form.assigned_employee_id}
-                onChange={e => setForm(f => ({ ...f, assigned_employee_id: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary appearance-none">
-                <option value="">{t.assignedToNone}</option>
-                {employees.filter(emp => emp.active || emp.id === form.assigned_employee_id).map(emp => (
-                  <option key={emp.id} value={emp.id}>{emp.first_name} {emp.last_name}</option>
-                ))}
-              </select>
+              <div className="relative" ref={assignRef}>
+                <button type="button" onClick={() => setAssignOpen(o => !o)}
+                  className="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-left flex items-center justify-between focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary">
+                  {employeeName(form.assigned_employee_id || null)
+                    ? <span className="text-ink truncate">{employeeName(form.assigned_employee_id)}</span>
+                    : <span className="text-faint">{t.assignedToNone}</span>}
+                  <ChevronDown size={14} className="text-faint shrink-0 ml-2" />
+                </button>
+                {assignOpen && (() => {
+                  const ids = new Set(employeeIdsMatching(employees, assignSearch));
+                  const list = employees.filter(emp => (emp.active || emp.id === form.assigned_employee_id) && (!assignSearch.trim() || ids.has(emp.id)));
+                  const pick = (id: string) => { setForm(f => ({ ...f, assigned_employee_id: id })); setAssignOpen(false); setAssignSearch(''); };
+                  return (
+                    <div className="absolute z-50 top-full left-0 right-0 mt-1 bg-card border border-border rounded-xl shadow-lg overflow-hidden">
+                      <div className="p-2 border-b border-border-soft">
+                        <div className="relative">
+                          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
+                          <input autoFocus type="text" placeholder={t.assignedToSearch}
+                            value={assignSearch} onChange={e => setAssignSearch(e.target.value)}
+                            className="w-full rounded-lg border border-border bg-card pl-8 pr-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-primary" />
+                        </div>
+                      </div>
+                      <div className="max-h-60 overflow-y-auto">
+                        <button type="button" onClick={() => pick('')}
+                          className={`w-full text-left px-4 py-2.5 text-sm hover:bg-surface transition-colors ${!form.assigned_employee_id ? 'text-primary font-medium' : 'text-muted'}`}>
+                          {t.assignedToNone}
+                        </button>
+                        {list.map(emp => (
+                          <button type="button" key={emp.id} onClick={() => pick(emp.id)}
+                            className={`w-full text-left px-4 py-2.5 text-sm hover:bg-surface transition-colors truncate ${form.assigned_employee_id === emp.id ? 'text-primary font-medium bg-primary/5' : 'text-ink'}`}>
+                            {emp.first_name} {emp.last_name}
+                          </button>
+                        ))}
+                        {list.length === 0 && <p className="px-4 py-3 text-xs text-faint text-center">{t.selectNoResults}</p>}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
             <Input label={t.locationLabel} placeholder={t.locationPlaceholder} value={form.location}
               onChange={e => setForm(f => ({ ...f, location: e.target.value }))} />
