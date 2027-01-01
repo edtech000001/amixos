@@ -107,7 +107,17 @@ export interface BuildSheetRead { jobId: string; towers: number | null; customer
  *  ("7 Tower Repair - …"). Their vocabulary says "Tower" even for several. */
 export function autonameFromSheet(towers: number, customer: string, type: AutonameType): string {
   const word = type === 'disassembly' ? ' Disassembly' : type === 'repair' ? ' Repair' : '';
-  return `${towers} Tower${word} - ${customer.replace(/\s+/g, ' ').trim()}`;
+  return `${towers} Tower${word} - ${titleCaseIfShouting(customer.replace(/\s+/g, ' ').trim())}`;
+}
+
+// Sheets often print the customer in capitals ("JANSSEN FARMS") — make those
+// "Janssen Farms". Mixed-case names ("McAllister", "Curt Roth / Pivot 1") are
+// left exactly as printed. Business suffixes stay upper.
+const KEEP_UPPER = new Set(['LLC', 'LLP', 'LP', 'II', 'III', 'IV']);
+function titleCaseIfShouting(name: string): string {
+  if (name !== name.toUpperCase() || !/[A-Z]/.test(name)) return name;
+  return name.toLowerCase().replace(/[a-zñáéíóúü0-9'’.]+/g, w =>
+    KEEP_UPPER.has(w.toUpperCase().replace(/\./g, '')) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1));
 }
 
 export interface AutonameJob { id: string; title: string | null; description: string | null; custom_fields: Record<string, unknown> | null }
