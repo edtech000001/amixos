@@ -125,6 +125,20 @@ export function commissionTotals(rows: CommissionRow[], year = new Date().getFul
   return { owed: round2(owed), waiting: round2(waiting), paidThisYear: round2(paidThisYear), byCompany };
 }
 
+/** The year a commission belongs to: when it was paid, else its job's date. */
+export function commissionYear(r: CommissionRow): number | null {
+  const d = r.status === 'paid' && r.commission_paid_at ? r.commission_paid_at : r.job_date;
+  if (!d) return null;
+  return Number(d.slice(0, 4)) || null;
+}
+
+/** Years with any commission, newest first — always includes the current year. */
+export function commissionYears(rows: CommissionRow[], now = new Date().getFullYear()): number[] {
+  const ys = new Set<number>([now]);
+  for (const r of rows) { const y = commissionYear(r); if (y) ys.add(y); }
+  return Array.from(ys).sort((a, b) => b - a);
+}
+
 export function formatCommissionMoney(n: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 }

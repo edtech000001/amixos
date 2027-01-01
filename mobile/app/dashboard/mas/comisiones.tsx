@@ -22,6 +22,8 @@ import {
   setCommissionPaid,
   paidDateISO,
   commissionTotals,
+  commissionYear,
+  commissionYears,
   groupCommissionsByInvoice,
   fetchInvoiceNumbers,
   formatCommissionMoney,
@@ -58,8 +60,12 @@ export default function CommissionsScreen() {
   };
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [user?.id]);
 
-  const inCompany = useMemo(() => (rows ?? []).filter(r => !company || r.business_id === company), [rows, company]);
+  // Year filter: a paid commission counts in the year it was paid, others in their job's year.
+  const [year, setYear] = useState<number | 'all'>(() => new Date().getFullYear());
+  const years = useMemo(() => commissionYears(rows ?? []), [rows]);
+  const inCompany = useMemo(() => (rows ?? []).filter(r => (!company || r.business_id === company) && (year === 'all' || commissionYear(r) === year)), [rows, company, year]);
   const totals = useMemo(() => commissionTotals(inCompany), [inCompany]);
+  const paidTotal = useMemo(() => Math.round(totals.byCompany.reduce((n, co) => n + co.paid, 0) * 100) / 100, [totals]);
   const companies = useMemo(() => commissionTotals(rows ?? []).byCompany, [rows]);
   const visible = inCompany.filter(r => status === 'all' || r.status === status);
   const groups = useMemo(() => (view === 'invoice' ? groupCommissionsByInvoice(visible) : []), [view, visible]);
@@ -104,7 +110,7 @@ export default function CommissionsScreen() {
             [t.totalsOwed, totals.owed, '#D97706'],
             [t.totalsWaiting, totals.waiting, c.ink],
             [t.totalsUnpaid, Math.round((totals.owed + totals.waiting) * 100) / 100, c.primary],
-            [t.totalsPaidYear, totals.paidThisYear, '#16A34A'],
+            [year === 'all' ? t.totalsPaidAll : `${t.totalsPaidIn} ${year}`, paidTotal, '#16A34A'],
           ] as const).map(([label, value, color]) => (
             <View key={label} style={{ width: '50%', paddingHorizontal: 5 }}>
             <View className="bg-card rounded-2xl border border-border-soft p-3">
@@ -130,6 +136,7 @@ export default function CommissionsScreen() {
           })}
         </ScrollView>
         {/* By job / By invoice — highlight via style, not swapped classNames. */}
+        <View className="flex-row items-center gap-3">
         <View className="flex-row rounded-xl border border-border overflow-hidden self-start">
           {(['job', 'invoice'] as const).map(v => (
             <Pressable key={v} onPress={() => setView(v)} className="px-4 py-2"
@@ -139,6 +146,12 @@ export default function CommissionsScreen() {
               </Text>
             </Pressable>
           ))}
+        </View>
+          {/* Year filter — down here with the other filters, in thumb reach. */}
+          <View className="flex-1">
+            <Select value={String(year)} onValueChange={v => setYear(v === 'all' ? 'all' : Number(v))} placeholder={t.allTime}
+              options={[{ value: 'all', label: t.allTime }, ...years.map(y => ({ value: String(y), label: String(y) }))]} />
+          </View>
         </View>
         {companies.length > 1 ? (
           <Select value={company} onValueChange={setCompany} placeholder={t.allCompanies}

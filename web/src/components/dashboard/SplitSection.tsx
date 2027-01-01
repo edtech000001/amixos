@@ -71,6 +71,13 @@ export function SplitSection({ base, list, children }: { base: string; list: Rea
   // "Open full page" for the item being viewed; back on the list it resets.
   const [fullPage, setFullPage] = useState(false);
   useEffect(() => { if (!detailId) setFullPage(false); }, [detailId]);
+  // Right after expanding, flash the pull-tab so people see how to get the list back.
+  const [hintTab, setHintTab] = useState(false);
+  useEffect(() => {
+    if (!hintTab) return;
+    const t = setTimeout(() => setHintTab(false), 2200);
+    return () => clearTimeout(t);
+  }, [hintTab]);
   const isList = pathname === base || pathname === `${base}/`;
   const canSplit = wide && prefOn && !!detailId;
   const split = canSplit && !fullPage;
@@ -94,14 +101,18 @@ export function SplitSection({ base, list, children }: { base: string; list: Rea
           {split || (canSplit && fullPage) ? (
             <div className="sticky top-[50vh] h-0 z-20">
               {split ? (
-                <button type="button" onClick={() => setFullPage(true)} title={td.expand} aria-label={td.expand}
+                <button type="button" onClick={() => { setFullPage(true); setHintTab(true); }} title={td.expand} aria-label={td.expand}
                   className={`${edgeBtn} -left-3.5 -translate-y-1/2`}>
                   <Maximize2 size={13} />
                 </button>
               ) : (
+                // A pull-tab on the sidebar's edge: a round button overlapped the sidebar's
+                // nav or touched the detail cards (the gutter is only ~32px).
                 <button type="button" onClick={() => setFullPage(false)} title={td.backToSplit} aria-label={td.backToSplit}
-                  className={`${edgeBtn} left-1 -translate-y-1/2`}>
-                  <Columns2 size={13} />
+                  className={`absolute z-20 left-0 -translate-y-1/2 h-12 rounded-r-xl border border-l-0 shadow-sm flex items-center justify-center transition-all duration-300 ${hintTab
+                    ? 'w-7 bg-primary border-primary text-white ring-4 ring-primary/30 animate-pulse'
+                    : 'w-5 bg-card border-border text-muted hover:text-ink hover:bg-surface hover:w-6'}`}>
+                  <Columns2 size={12} />
                 </button>
               )}
             </div>

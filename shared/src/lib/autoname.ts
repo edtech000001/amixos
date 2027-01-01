@@ -97,3 +97,66 @@ export function autonameJobTitle(raw: string, type: AutonameType, description?: 
 
   return t.replace(/\s*-\s*/g, ' - ').replace(/\s+/g, ' ').trim();
 }
+
+// ── Autoname from job photos (build sheets) ────────────────────────────────
+
+/** Build-sheet read for one job (API: POST /api/v1/assistant/autoname-photos). */
+export interface BuildSheetRead { jobId: string; towers: number | null; customer: string | null }
+
+/** "7 Tower - Curt Roth / Pivot 1"; repairs/disassemblies keep their word
+ *  ("7 Tower Repair - …"). Their vocabulary says "Tower" even for several. */
+export function autonameFromSheet(towers: number, customer: string, type: AutonameType): string {
+  const word = type === 'disassembly' ? ' Disassembly' : type === 'repair' ? ' Repair' : '';
+  return `${towers} Tower${word} - ${customer.replace(/\s+/g, ' ').trim()}`;
+}
+
+export interface AutonameJob { id: string; title: string | null; description: string | null; custom_fields: Record<string, unknown> | null }
+export interface AutonameProposal { jobId: string; from: string; to: string; fromPhoto: boolean }
+
+/** One proposal per job whose name would change: a legible build sheet wins,
+ *  otherwise the text rules above. Grain bins keep the text rules. */
+export function buildAutonameProposals(jobs: AutonameJob[], reads: BuildSheetRead[]): AutonameProposal[] {
+  const byJob = new Map(reads.map(r => [r.jobId, r]));
+  const out: AutonameProposal[] = [];
+  for (const j of jobs) {
+    const from = j.title ?? '';
+    const type = detectAutonameType({ title: j.title, description: j.description, customFields: j.custom_fields });
+    const sheet = byJob.get(j.id);
+    const fromPhoto = !!(sheet?.towers && sheet.customer && type !== 'grainbin');
+    const to = fromPhoto ? autonameFromSheet(sheet!.towers!, sheet!.customer!, type) : autonameJobTitle(from, type, j.description);
+    if (to && to !== from) out.push({ jobId: j.id, from, to, fromPhoto });
+  }
+  return out;
+}
+
+/** Ask the API to read build sheets. `consent` = the user hasn't agreed to
+ *  AI processing (photos are never sent then); any other failure = no reads. */
+export async function fetchBuildSheetReads(
+  apiBase: string, jwt: string, businessId: string, jobIds: string[],
+): Promise<{ reads: BuildSheetRead[]; consent: boolean }> {
+  if (!apiBase || !jwt || !jobIds.length) return { reads: [], consent: false };
+  try {
+    const res = await fetch(`${apiBase}/api/v1/assistant/autoname-photos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+      body: JSON.stringify({ business_id: businessId, job_ids: jobIds }),
+    });
+    const body = await res.json().catch(() => null);
+    if (res.status === 403 && body?.message === 'ai_consent_required') return { reads: [], consent: true };
+    return { reads: res.ok ? (body?.data?.reads ?? []) : [], consent: false };
+  } catch {
+    return { reads: [], consent: false };
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Supa = { from: (table: string) => any };
+
+/** Rename the chosen jobs and the invoice lines that show their names. */
+export async function applyAutonameRenames(supabase: Supa, invoiceId: string, renames: Map<string, string>): Promise<void> {
+  for (const [jid, to] of Array.from(renames.entries())) await supabase.from('jobs').update({ title: to }).eq('id', jid);
+  const { data: invRow } = await supabase.from('invoices').select('line_items').eq('id', invoiceId).single();
+  const items = ((invRow?.line_items ?? []) as { job_id?: string | null; addon?: boolean }[]).map(it =>
+    it.job_id && renames.has(it.job_id) && !it.addon ? { ...it, description: renames.get(it.job_id) } : it);
+  await supabase.from('invoices').update({ line_items: items }).eq('id', invoiceId);
+}

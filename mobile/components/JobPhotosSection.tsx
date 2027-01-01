@@ -264,7 +264,7 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
   // real index straight back and the viewer reopened the instant you closed
   // it — an inescapable loop, since the X does nothing but set null.
   const onViewerScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const idx = Math.round(e.nativeEvent.contentOffset.x / screenW);
+    const idx = Math.round(e.nativeEvent.contentOffset.x / pageW);
     setViewerIndex(prev => (prev === null || prev === idx ? prev : idx));
   };
 
@@ -277,6 +277,8 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
   const photoUrls = useSignedUrls(supabase, withThumbPaths(photos.map((p) => p.storage_path)));
   // Available height for the image area (screen minus header/footer/safe-areas).
   const availH = screenH - insets.top - insets.bottom - 120;
+  // Viewer pages stop at the side safe areas (iPhone Duo's side strip).
+  const pageW = screenW - insets.left - insets.right;
 
   // One swipeable page per photo, each with rotation-aware sizing: when
   // rotated 90/270 the on-screen footprint is the box's swapped dimensions,
@@ -285,13 +287,13 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
     const r = (item.rotation ?? 0) % 360;
     const swap = r === 90 || r === 270;
     return (
-      <ZoomableView width={screenW} height={availH} active={index === viewerIndex} onZoomChange={setZoomed}>
+      <ZoomableView width={pageW} height={availH} active={index === viewerIndex} onZoomChange={setZoomed}>
         <ViewerPhoto
           uri={photoUrls[item.storage_path]}
           thumbUri={thumbUrl(photoUrls, item.storage_path)}
           style={{
-            width: swap ? availH : screenW,
-            height: swap ? screenW : availH,
+            width: swap ? availH : pageW,
+            height: swap ? pageW : availH,
             transform: [{ rotate: `${r}deg` }],
           }}
         />
@@ -433,7 +435,7 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
         onRequestClose={() => setViewerIndex(null)}
       >
         {/* Gesture handlers inside an RN Modal need their own root view. */}
-        <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000' }}>
+        <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000', paddingLeft: insets.left, paddingRight: insets.right }}>
           {/* Header */}
           <View
             style={{
@@ -482,7 +484,7 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
               windowSize={3}
               showsHorizontalScrollIndicator={false}
               initialScrollIndex={viewerIndex ?? 0}
-              getItemLayout={(_, index) => ({ length: screenW, offset: screenW * index, index })}
+              getItemLayout={(_, index) => ({ length: pageW, offset: pageW * index, index })}
               onMomentumScrollEnd={onViewerScrollEnd}
               renderItem={renderViewerPage}
             />

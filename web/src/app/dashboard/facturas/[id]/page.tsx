@@ -39,7 +39,7 @@ import { LinkExistingModal } from '@/components/invoices/LinkExistingModal';
 import { resolveConfig, type InvoiceBranding } from '@amixos/shared/lib/invoiceTemplate';
 import { signedUrl } from '@amixos/shared/lib/storageUrls';
 import { INVOICE_PAYMENT_BUCKET, paymentPhotoPath } from '@amixos/shared/lib/invoicePayments';
-import { autonameEnabled, autonameJobTitle, detectAutonameType } from '@amixos/shared/lib/autoname';
+import { autonameEnabled, buildAutonameProposals, fetchBuildSheetReads, applyAutonameRenames, type AutonameJob, type AutonameProposal } from '@amixos/shared/lib/autoname';
 import { sortInvoiceLinesByDate, unpricedLineCount, detectLineSortDirection, setLineItemExcluded, removeJobFromInvoice, moveJobToInvoice, addJobsToInvoice, rebuildInvoiceLineItems, addManualLineItem, removeLineItemAt, updateLineItemAt, linkLineToJob, autopriceInvoice, AUTOPRICE_SKIP, normStateCode, type AutopriceAmbiguous, type InvoiceLineItem } from '@amixos/shared/lib/invoicing';
 import { addonChoices, currentAddonIds, toggledRate, toggleInlineFlat, foldedFlat, addonSave } from '@amixos/shared/lib/lineAddons';
 import { applicableRate, priceItemLabel, rowToPriceSheetItem, groupPriceItemsByCategory, type PriceSheetItem, type PriceSheetRow } from '@amixos/shared/lib/priceSheet';
@@ -339,25 +339,39 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
   // Autoname (gated pilot): normalize the linked jobs' titles from their
   // description/repair-type keywords, then keep the stored line-item
   // descriptions (the printed document) in step.
+  // Autoname: read build sheets in the job photos (AI, server-side), then
+  // show old → new names; nothing is renamed until the user applies.
+  const [autoProps, setAutoProps] = useState<AutonameProposal[] | null>(null);
+  const [autoPick, setAutoPick] = useState<Set<string>>(new Set());
+  const [autoReading, setAutoReading] = useState(false);
   const runAutoname = async () => {
     if (!invoice || !business) return;
     setJobBusy(true);
+    setAutoReading(true);
     try {
       const jobIds = Array.from(new Set(invoice.lineItems.map(li => li.job_id).filter((x): x is string => !!x)));
-      const { data } = jobIds.length
-        ? await supabase.from('jobs').select('id, title, description, custom_fields').in('id', jobIds)
-        : { data: [] };
-      const renames = new Map<string, string>();
-      for (const j of (data ?? []) as { id: string; title: string | null; description: string | null; custom_fields: Record<string, unknown> | null }[]) {
-        const to = autonameJobTitle(j.title ?? '', detectAutonameType({ title: j.title, description: j.description, customFields: j.custom_fields }), j.description);
-        if (to && to !== j.title) renames.set(j.id, to);
-      }
-      if (renames.size === 0) { void alertMessage({ message: tInv.autonameNone }); return; }
-      for (const [jid, to] of Array.from(renames.entries())) await supabase.from('jobs').update({ title: to }).eq('id', jid);
-      const { data: invRow } = await supabase.from('invoices').select('line_items').eq('id', id).single();
-      const items = ((invRow?.line_items ?? []) as { job_id?: string | null; addon?: boolean }[]).map(it =>
-        it.job_id && renames.has(it.job_id) && !it.addon ? { ...it, description: renames.get(it.job_id) } : it);
-      await supabase.from('invoices').update({ line_items: items }).eq('id', id);
+      const [{ data }, sheets] = await Promise.all([
+        jobIds.length ? supabase.from('jobs').select('id, title, description, custom_fields').in('id', jobIds) : Promise.resolve({ data: [] }),
+        fetchBuildSheetReads(getApiBaseUrl(), await getJwt(), business.id, jobIds),
+      ]);
+      const proposals = buildAutonameProposals((data ?? []) as AutonameJob[], sheets.reads);
+      if (sheets.consent) void alertMessage({ message: tInv.autonameConsent });
+      if (proposals.length === 0) { if (!sheets.consent) void alertMessage({ message: tInv.autonameNone }); return; }
+      setAutoPick(new Set(proposals.map(p => p.jobId)));
+      setAutoProps(proposals);
+    } finally {
+      setAutoReading(false);
+      setJobBusy(false);
+    }
+  };
+  const applyAutoname = async () => {
+    if (!autoProps || !business || !invoice) return;
+    const renames = new Map(autoProps.filter(p => autoPick.has(p.jobId)).map(p => [p.jobId, p.to]));
+    setAutoProps(null);
+    if (renames.size === 0) return;
+    setJobBusy(true);
+    try {
+      await applyAutonameRenames(supabase, id, renames);
       void logAudit(supabase, business.id, 'invoice.autoname', 'invoice', id, { invoice_number: invoice.invoiceNumber, renamed: renames.size });
       await reloadInvoice();
       void alertMessage({ message: tInv.autonameDone.replace('{{count}}', String(renames.size)) });
@@ -1697,28 +1711,57 @@ export default function FacturaDetailPage({ params }: { params: { id: string } }
             onClick={e => { e.stopPropagation(); setViewZoom(z => (z > 1 ? 1 : 2.2)); }}
             className={`max-w-full max-h-full object-contain transition-transform ${viewZoom > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in'}`}
             style={{ transform: `rotate(${viewPhoto.rotation}deg) scale(${viewZoom})` }} />
-          <ZoomControls zoom={viewZoom} onChange={setViewZoom} />
-          {/* Solid dark pills like the zoom bar — the old see-through ones vanished on a white check. X sits top-right where people look for it. */}
-          <div className="absolute top-4 right-4 z-10 flex items-center gap-2" onClick={e => e.stopPropagation()}>
-            <button
-              type="button"
-              onClick={() => void rotateViewPhoto()}
-              aria-label="Rotate"
-              className="h-10 flex items-center gap-2 rounded-full bg-black/70 hover:bg-black/85 text-white px-4 text-sm font-semibold"
-            >
+          {/* One bar for every photo action: zoom + rotate. X stays alone top-right where people look for it. */}
+          <ZoomControls zoom={viewZoom} onChange={setViewZoom}>
+            <button type="button" onClick={() => void rotateViewPhoto()} aria-label="Rotate" title="Rotate 90°"
+              className="h-10 px-3 rounded-full flex items-center gap-1.5 text-sm font-semibold text-white hover:bg-white/20">
               <RotateCw size={16} /> 90°
             </button>
-            <button
-              type="button"
-              onClick={() => setViewPhoto(null)}
-              aria-label="Close"
-              className="w-10 h-10 flex items-center justify-center rounded-full bg-black/70 hover:bg-black/85 text-white"
-            >
-              <X size={18} />
-            </button>
-          </div>
+          </ZoomControls>
+          <button
+            type="button"
+            onClick={() => setViewPhoto(null)}
+            aria-label="Close"
+            className="absolute top-4 right-4 z-10 w-10 h-10 flex items-center justify-center rounded-full bg-[rgba(45,45,48,0.92)] border border-white/15 shadow-lg hover:bg-[rgba(60,60,64,0.95)] text-white"
+          >
+            <X size={18} />
+          </button>
         </div>
       ) : null}
+
+      {/* Autoname — reading photos, then the old → new names to apply. */}
+      {autoReading ? (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-2.5 rounded-full bg-[rgba(45,45,48,0.92)] border border-white/15 shadow-lg text-white text-sm font-medium">
+          <span className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" /> {tInv.autonameReading}
+        </div>
+      ) : null}
+      <Modal open={!!autoProps} onClose={() => setAutoProps(null)} title={tInv.autonamePreviewTitle} size="lg">
+        <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto -mx-1 px-1">
+          {(autoProps ?? []).map(p => {
+            const on = autoPick.has(p.jobId);
+            return (
+              <label key={p.jobId} className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer ${on ? 'border-primary/40 bg-primary/5' : 'border-border-soft'}`}>
+                <input type="checkbox" checked={on} className="mt-1 accent-[var(--color-primary,#4f7cff)]"
+                  onChange={() => setAutoPick(prev => { const n = new Set(prev); if (n.has(p.jobId)) n.delete(p.jobId); else n.add(p.jobId); return n; })} />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-xs text-faint line-through truncate">{p.from || '—'}</span>
+                  <span className="block text-sm font-semibold text-ink">{p.to}</span>
+                  {p.fromPhoto ? (
+                    <span className="inline-flex items-center gap-1 mt-1 text-[11px] font-semibold text-primary"><Camera size={11} /> {tInv.autonameFromPhoto}</span>
+                  ) : null}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        <div className="flex justify-end gap-2 mt-5">
+          <button type="button" onClick={() => setAutoProps(null)} className="px-4 py-2.5 rounded-xl text-sm font-semibold text-muted hover:bg-surface">{tc.buttons.cancel}</button>
+          <button type="button" onClick={() => void applyAutoname()} disabled={autoPick.size === 0}
+            className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-primary text-white hover:opacity-90 disabled:opacity-50">
+            {tInv.autonameApply.replace('{{count}}', String(autoPick.size))}
+          </button>
+        </div>
+      </Modal>
 
       {/* Delete a recorded payment */}
       <Modal open={delPayment !== null} onClose={() => setDelPayment(null)} title={tInv.payments.title} size="sm">

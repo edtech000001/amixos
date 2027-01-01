@@ -19,6 +19,8 @@ import {
   setCommissionPaid,
   paidDateISO,
   commissionTotals,
+  commissionYear,
+  commissionYears,
   groupCommissionsByInvoice,
   fetchInvoiceNumbers,
   formatCommissionMoney,
@@ -52,8 +54,13 @@ export default function CommissionsPage() {
   };
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [user?.id]);
 
-  const inCompany = useMemo(() => (rows ?? []).filter(r => !company || r.business_id === company), [rows, company]);
+  // Year filter (header): a paid commission counts in the year it was paid, others in their job's year.
+  const [year, setYear] = useState<number | 'all'>(() => new Date().getFullYear());
+  const years = useMemo(() => commissionYears(rows ?? []), [rows]);
+  const inCompany = useMemo(() => (rows ?? []).filter(r => (!company || r.business_id === company) && (year === 'all' || commissionYear(r) === year)), [rows, company, year]);
   const totals = useMemo(() => commissionTotals(inCompany), [inCompany]);
+  // Paid total for the filtered period (all time, or the picked year).
+  const paidTotal = useMemo(() => Math.round(totals.byCompany.reduce((n, co) => n + co.paid, 0) * 100) / 100, [totals]);
   const companies = useMemo(() => commissionTotals(rows ?? []).byCompany, [rows]);
   const visible = inCompany.filter(r => status === 'all' || r.status === status);
   const groups = useMemo(() => (view === 'invoice' ? groupCommissionsByInvoice(visible) : []), [view, visible]);
@@ -80,7 +87,7 @@ export default function CommissionsPage() {
 
   return (
     <div className="p-6 flex flex-col gap-5">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
           <HandCoins size={18} className="text-primary" />
         </div>
@@ -88,6 +95,11 @@ export default function CommissionsPage() {
           <h1 className="text-xl font-bold text-ink">{t.title}</h1>
           <p className="text-xs text-faint">{t.subtitle}</p>
         </div>
+        <select value={String(year)} onChange={e => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+          className="ml-auto rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-ink cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary">
+          <option value="all">{t.allTime}</option>
+          {years.map(y => <option key={y} value={y}>{y}</option>)}
+        </select>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -96,7 +108,7 @@ export default function CommissionsPage() {
           [t.totalsWaiting, totals.waiting, 'text-ink'],
           // The potential total: everything not paid yet.
           [t.totalsUnpaid, Math.round((totals.owed + totals.waiting) * 100) / 100, 'text-primary'],
-          [t.totalsPaidYear, totals.paidThisYear, 'text-green-600'],
+          [year === 'all' ? t.totalsPaidAll : `${t.totalsPaidIn} ${year}`, paidTotal, 'text-green-600'],
         ] as const).map(([label, value, cls]) => (
           <div key={label} className="bg-card rounded-2xl border border-border-soft shadow-sm p-5">
             <p className="text-xs font-semibold text-faint uppercase tracking-wide">{label}</p>

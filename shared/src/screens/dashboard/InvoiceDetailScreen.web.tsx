@@ -36,7 +36,7 @@ import {
   getInvoiceDateLocale,
   type InvoiceLang,
 } from '../../i18n/invoice';
-import { formatDateLong, formatDateTimeLong, daysOverdue, daysSince, formatNumberGrouped } from '../../lib/format';
+import { formatDateLong, formatDateShort, formatDateTimeLong, daysOverdue, daysSince, formatNumberGrouped } from '../../lib/format';
 import { Tooltip } from '../../ui/Tooltip';
 import {
   type InvoiceBranding,
@@ -713,35 +713,49 @@ export function InvoiceDetailScreen({
           <div className="bg-card rounded-2xl border border-border-soft shadow-sm p-5">
             <p className="text-[11px] text-emerald-600 font-semibold uppercase tracking-wide mb-2">{tInv.payments.title}</p>
             {payments.length > 0 ? (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-3">
                 {payments.map(p => (
-                  <div key={p.id} className="flex items-center justify-between group">
-                    <span className="text-sm text-ink">{p.method ?? '—'} · {formatDate(p.paidOn)}</span>
-                    <span className="flex items-center gap-2">
-                      {p.photoUrl && onViewPaymentPhoto ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={p.photoUrl} alt="" onClick={() => onViewPaymentPhoto(p)}
-                          style={{ transform: `rotate(${p.photoRotation ?? 0}deg)` }}
-                          className="w-8 h-8 rounded object-cover cursor-pointer border border-border" />
-                      ) : null}
-                      <span className="text-sm text-emerald-700">−{fmt(p.amount)}</span>
-                      {onEditPayment && canEdit ? (
-                        <button type="button" onClick={() => onEditPayment(p)} disabled={updating}
-                          className="p-1 rounded-lg text-faint hover:text-primary hover:bg-primary/10 opacity-0 group-hover:opacity-100 transition">
-                          <Pencil size={13} />
-                        </button>
-                      ) : null}
-                      {onDeletePayment && canEdit ? (
-                        <button type="button" onClick={() => onDeletePayment(p)} disabled={updating}
-                          className="p-1 rounded-lg text-faint hover:text-red-500 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 transition">
-                          <Trash2 size={13} />
-                        </button>
-                      ) : null}
-                    </span>
+                  // Photo · method over date · amount — two lines so the date never wraps.
+                  <div key={p.id} className="flex items-center gap-3 group">
+                    {p.photoUrl && onViewPaymentPhoto ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.photoUrl} alt="" onClick={() => onViewPaymentPhoto(p)}
+                        style={{ transform: `rotate(${p.photoRotation ?? 0}deg)` }}
+                        className="w-11 h-11 rounded-xl object-cover cursor-pointer border border-border shrink-0 hover:opacity-80 transition" />
+                    ) : (
+                      <span className="w-11 h-11 rounded-xl bg-emerald-500/10 flex items-center justify-center shrink-0"><DollarSign size={18} className="text-emerald-600" /></span>
+                    )}
+                    {/* Narrow column (~220px): amount shares the method line and the
+                        hover actions share the date line, so the text never collapses. */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-sm font-semibold text-ink truncate">{p.method ?? '—'}</p>
+                        <span className="text-sm font-semibold text-emerald-600 tabular-nums whitespace-nowrap">−{fmt(p.amount)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <p className="text-xs text-faint truncate">{formatDateShort(p.paidOn, dateLoc)}</p>
+                        {canEdit && (onEditPayment || onDeletePayment) ? (
+                          <span className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition">
+                            {onEditPayment ? (
+                              <button type="button" onClick={() => onEditPayment(p)} disabled={updating} aria-label="Edit"
+                                className="p-1 rounded-lg text-faint hover:text-primary hover:bg-primary/10">
+                                <Pencil size={13} />
+                              </button>
+                            ) : null}
+                            {onDeletePayment ? (
+                              <button type="button" onClick={() => onDeletePayment(p)} disabled={updating} aria-label="Delete"
+                                className="p-1 rounded-lg text-faint hover:text-red-500 hover:bg-red-500/10">
+                                <Trash2 size={13} />
+                              </button>
+                            ) : null}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
                   </div>
                 ))}
                 {invoice.status !== 'paid' ? (
-                  <div className="flex justify-between pt-1.5 border-t border-border-soft">
+                  <div className="flex justify-between pt-3 border-t border-border-soft">
                     <span className="text-sm font-semibold text-amber-700">{tInv.payments.remaining}</span>
                     <span className="text-sm font-semibold text-amber-700 tabular-nums">{fmt(balanceDue)}</span>
                   </div>

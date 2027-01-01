@@ -11,7 +11,7 @@ import { getApiBaseUrl, getJwt } from '@/lib/apiClient';
 import { trySendViaGmail } from '@amixos/shared/lib/gmailSend';
 import { useDataChanged } from '@/lib/dataChanged';
 import { usePullRefresh } from '@amixos/shared/ui/usePullRefresh';
-import { Alert, Share, View, Text, Pressable, ScrollView, Modal as RNModal, Linking, TextInput, KeyboardAvoidingView, Keyboard, Platform, Image, useWindowDimensions } from 'react-native';
+import { Alert, Share, View, Text, Pressable, ScrollView, Modal as RNModal, Linking, TextInput, KeyboardAvoidingView, Keyboard, Platform, Image, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { haptics } from '@amixos/shared/lib/haptics';
 import { PressableScale } from '@amixos/shared/ui/PressableScale';
 import { X, Camera, ImagePlus, ClipboardPaste, RotateCw, Check, Plus, Share2 } from 'lucide-react-native';
@@ -22,7 +22,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import { signedUrl } from '@amixos/shared/lib/storageUrls';
 import { INVOICE_PAYMENT_BUCKET, paymentPhotoPath } from '@amixos/shared/lib/invoicePayments';
-import { autonameEnabled, autonameJobTitle, detectAutonameType } from '@amixos/shared/lib/autoname';
+import { autonameEnabled, buildAutonameProposals, fetchBuildSheetReads, applyAutonameRenames, type AutonameJob, type AutonameProposal } from '@amixos/shared/lib/autoname';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { markSectionVisitor } from '@/lib/sectionEntry';
 import { StackActions, useRoute } from '@react-navigation/native';
@@ -409,28 +409,42 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
   };
 
 
-  // Autoname (gated pilot): normalize the linked jobs' titles from their
-  // description/repair-type keywords, then keep the stored line-item
-  // descriptions (the printed document) in step.
+  // Autoname (gated pilot): read build sheets in the job photos (AI,
+  // server-side) + the text rules, then show old → new names in a sheet;
+  // nothing is renamed until the user applies.
+  const [autoProps, setAutoProps] = useState<AutonameProposal[] | null>(null);
+  const [autoPick, setAutoPick] = useState<Set<string>>(new Set());
+  const [autoReading, setAutoReading] = useState(false);
+  const autoSides = useSheetSides();
   const runAutoname = async () => {
     if (!invoice || !business) return;
     setJobBusy(true);
+    setAutoReading(true);
     try {
       const jobIds = Array.from(new Set(invoice.lineItems.map((li) => li.job_id).filter((x): x is string => !!x)));
-      const { data } = jobIds.length
-        ? await supabase.from('jobs').select('id, title, description, custom_fields').in('id', jobIds)
-        : { data: [] };
-      const renames = new Map<string, string>();
-      for (const j of (data ?? []) as { id: string; title: string | null; description: string | null; custom_fields: Record<string, unknown> | null }[]) {
-        const to = autonameJobTitle(j.title ?? '', detectAutonameType({ title: j.title, description: j.description, customFields: j.custom_fields }), j.description);
-        if (to && to !== j.title) renames.set(j.id, to);
-      }
-      if (renames.size === 0) { Alert.alert('', tInv.autonameNone); return; }
-      for (const [jid, to] of Array.from(renames.entries())) await supabase.from('jobs').update({ title: to }).eq('id', jid);
-      const { data: invRow } = await supabase.from('invoices').select('line_items').eq('id', id).single();
-      const items = ((invRow?.line_items ?? []) as { job_id?: string | null; addon?: boolean }[]).map((it) =>
-        it.job_id && renames.has(it.job_id) && !it.addon ? { ...it, description: renames.get(it.job_id) } : it);
-      await supabase.from('invoices').update({ line_items: items }).eq('id', id);
+      const [{ data }, sheets] = await Promise.all([
+        jobIds.length ? supabase.from('jobs').select('id, title, description, custom_fields').in('id', jobIds) : Promise.resolve({ data: [] }),
+        fetchBuildSheetReads(getApiBaseUrl(), await getJwt(), business.id, jobIds),
+      ]);
+      const proposals = buildAutonameProposals((data ?? []) as AutonameJob[], sheets.reads);
+      if (sheets.consent) Alert.alert('', tInv.autonameConsent);
+      if (proposals.length === 0) { if (!sheets.consent) Alert.alert('', tInv.autonameNone); return; }
+      setAutoPick(new Set(proposals.map((p) => p.jobId)));
+      // Delay past the more-actions sheet's dismissal — iOS won't present a modal over one animating out.
+      setTimeout(() => setAutoProps(proposals), 350);
+    } finally {
+      setAutoReading(false);
+      setJobBusy(false);
+    }
+  };
+  const applyAutoname = async () => {
+    if (!autoProps || !business || !invoice) return;
+    const renames = new Map(autoProps.filter((p) => autoPick.has(p.jobId)).map((p) => [p.jobId, p.to] as const));
+    setAutoProps(null);
+    if (renames.size === 0) return;
+    setJobBusy(true);
+    try {
+      await applyAutonameRenames(supabase, id, renames);
       void logAudit(supabase, business.id, 'invoice.autoname', 'invoice', id, { invoice_number: invoice.invoiceNumber, renamed: renames.size });
       await reloadInvoice();
       Alert.alert('', tInv.autonameDone.replace('{{count}}', String(renames.size)));
@@ -736,7 +750,9 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
   // Full-screen viewport for the photo viewer. Leaves room for the action bar
   // at the bottom so the buttons never sit on top of the image.
   // useWindowDimensions (not Dimensions.get) so it follows iPad rotation.
-  const { width: photoViewW, height: photoScreenH } = useWindowDimensions();
+  const { width: photoScreenW, height: photoScreenH } = useWindowDimensions();
+  // Stop at the side safe areas (iPhone Duo's side strip).
+  const photoViewW = photoScreenW - insets.left - insets.right;
   const photoViewH = photoScreenH - insets.top - insets.bottom - 120;
   const rotateViewPhoto = async () => {
     if (!viewPhoto) return;
@@ -2094,7 +2110,7 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
       {/* Payment photo viewer */}
       <RNModal visible={!!viewPhoto} transparent animationType="fade" onRequestClose={() => setViewPhoto(null)}>
         {/* Gesture handlers inside an RN Modal need their own root view. */}
-        <GestureHandlerRootView style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.95)' }}>
+        <GestureHandlerRootView style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.95)', paddingLeft: insets.left, paddingRight: insets.right }}>
           {/* Tap-to-close lives on an absolute sibling BEHIND the image rather
               than wrapping it: wrapping would swallow the pinch and pan the
               zoomable view needs. Taps in the margins still close. */}
@@ -2130,11 +2146,12 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
           })() : null}
           {/* Solid dark pills (not see-through) so they show on a white check.
               Rotate stays at the bottom for the thumb; X goes top-right where people look for it. */}
-          <View className="absolute bottom-12 left-0 right-0 flex-row justify-center">
+          <View className="absolute bottom-12 flex-row justify-center" style={{ left: insets.left, right: insets.right }}>
             <Pressable
               onPress={() => void rotateViewPhoto()}
               className="flex-row items-center gap-2 px-5 py-3 rounded-full active:opacity-80"
-              style={{ backgroundColor: 'rgba(0,0,0,0.7)' }}
+              // Lighter than the backdrop + hairline border, so the bar reads on black too (pinch zooms on phones).
+              style={{ backgroundColor: 'rgba(45,45,48,0.92)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' }}
             >
               <RotateCw size={18} color="#FFFFFF" />
               <Text className="text-white text-sm font-semibold">90°</Text>
@@ -2145,11 +2162,66 @@ export function InvoiceDetailPane({ embeddedId, onClose, onChanged, onEdit: onEd
             hitSlop={8}
             accessibilityLabel="Close"
             className="w-11 h-11 items-center justify-center rounded-full active:opacity-80"
-            style={{ position: 'absolute', top: insets.top + 8, right: 16, backgroundColor: 'rgba(0,0,0,0.7)' }}
+            style={{ position: 'absolute', top: insets.top + 8, right: insets.right + 16, backgroundColor: 'rgba(45,45,48,0.92)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' }}
           >
             <X size={20} color="#FFFFFF" />
           </Pressable>
         </GestureHandlerRootView>
+      </RNModal>
+
+      {/* Autoname: "reading photos" pill, then the old → new names sheet (RNModal contract: backdrop first, card sibling). */}
+      {autoReading ? (
+        <View pointerEvents="none" className="absolute left-0 right-0 items-center" style={{ bottom: insets.bottom + 90 }}>
+          <View className="flex-row items-center gap-2 px-4 py-2.5 rounded-full"
+            style={{ backgroundColor: 'rgba(45,45,48,0.92)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' }}>
+            <ActivityIndicator size="small" color="#FFFFFF" />
+            <Text className="text-white text-sm font-medium">{tInv.autonameReading}</Text>
+          </View>
+        </View>
+      ) : null}
+      <RNModal visible={!!autoProps} transparent animationType="fade" onRequestClose={() => setAutoProps(null)}>
+        <View className="flex-1 justify-end">
+          <Pressable onPress={() => setAutoProps(null)} style={SHEET_BACKDROP} />
+          <View className="bg-card rounded-t-3xl px-5 pt-3" style={[autoSides, { maxHeight: '85%', paddingBottom: insets.bottom + 16 }]}>
+            <View className="items-center mb-3"><View className="w-10 h-1 bg-border rounded-full" /></View>
+            <View className="flex-row items-center justify-between mb-3">
+              <Text className="text-lg font-bold text-ink">{tInv.autonamePreviewTitle}</Text>
+              <Pressable onPress={() => setAutoProps(null)} hitSlop={8} className="p-1.5 rounded-lg active:bg-border-soft">
+                <X size={20} color={c.muted} />
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={{ gap: 8 }} style={{ flexGrow: 0 }}>
+              {(autoProps ?? []).map((p) => {
+                const on = autoPick.has(p.jobId);
+                return (
+                  <Pressable key={p.jobId}
+                    onPress={() => setAutoPick((prev) => { const n = new Set(prev); if (n.has(p.jobId)) n.delete(p.jobId); else n.add(p.jobId); return n; })}
+                    className="flex-row items-start gap-3 p-3 rounded-xl border active:opacity-80"
+                    style={{ borderColor: on ? c.primary : c.border, backgroundColor: on ? c.primary + '12' : 'transparent' }}>
+                    <View className="w-5 h-5 mt-0.5 rounded-md items-center justify-center border"
+                      style={{ borderColor: on ? c.primary : c.border, backgroundColor: on ? c.primary : 'transparent' }}>
+                      {on ? <Check size={14} color="#FFFFFF" /> : null}
+                    </View>
+                    <View className="flex-1 min-w-0">
+                      <Text className="text-xs text-faint line-through" numberOfLines={1}>{p.from || '—'}</Text>
+                      <Text className="text-sm font-semibold text-ink mt-0.5">{p.to}</Text>
+                      {p.fromPhoto ? (
+                        <View className="flex-row items-center gap-1 mt-1">
+                          <Camera size={11} color={c.primary} />
+                          <Text className="text-[11px] font-semibold" style={{ color: c.primary }}>{tInv.autonameFromPhoto}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <PressableScale scaleTo={0.97} onPress={() => void applyAutoname()} disabled={autoPick.size === 0}
+              className="mt-4 py-3.5 rounded-2xl items-center bg-primary" style={{ opacity: autoPick.size === 0 ? 0.5 : 1 }}>
+              <Text className="text-base font-semibold text-white">{tInv.autonameApply.replace('{{count}}', String(autoPick.size))}</Text>
+            </PressableScale>
+          </View>
+        </View>
       </RNModal>
 
       {confirmSheet}

@@ -182,6 +182,18 @@ export function formatDateLong(
   return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
+/** "Dec 31, 2026" / "31 dic 2026" — the long date for narrow rows. */
+export function formatDateShort(
+  input: string | Date | null | undefined,
+  locale?: string,
+): string {
+  const d = toDate(input);
+  if (!d) return '';
+  const isEs = (locale ?? '').toLowerCase().startsWith('es');
+  const m = (isEs ? MONTHS_ES_SHORT : MONTHS_EN_SHORT)[d.getMonth()];
+  return isEs ? `${d.getDate()} ${m} ${d.getFullYear()}` : `${m} ${d.getDate()}, ${d.getFullYear()}`;
+}
+
 /**
  * Compact date + time for tight UI (e.g. under each pipeline step). Returns the
  * pieces separately so the caller can stack them: `{ date: "Jun 15", time:

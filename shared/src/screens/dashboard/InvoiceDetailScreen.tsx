@@ -35,7 +35,7 @@ import {
   getInvoiceDateLocale,
   type InvoiceLang,
 } from '../../i18n/invoice';
-import { formatDateLong, formatDateTimeLong, daysOverdue, daysSince, formatNumberGrouped } from '../../lib/format';
+import { formatDateLong, formatDateShort, formatDateTimeLong, daysOverdue, daysSince, formatNumberGrouped } from '../../lib/format';
 import {
   type InvoiceBranding,
   type InvoiceTemplateConfig,
@@ -611,37 +611,39 @@ export function InvoiceDetailScreen({
         <View className="bg-card rounded-2xl border border-border-soft shadow-sm p-4 mb-4">
           <Text className="text-[11px] text-emerald-600 font-semibold uppercase tracking-wide mb-1">{tInv.payments.title}</Text>
           {payments.length > 0 ? (
-            <View className="gap-2 mt-1">
+            <View className="gap-3 mt-2">
               {payments.map(p => (
-                <View key={p.id} className="flex-row items-center justify-between">
-                  <Text className="text-sm text-ink flex-1 pr-2" numberOfLines={1}>
-                    {p.method ?? '—'} · {formatDate(p.paidOn)}
-                  </Text>
-                  <View className="flex-row items-center gap-2">
-                    {p.photoUrl && onViewPaymentPhoto ? (
-                      <Pressable onPress={() => onViewPaymentPhoto(p)} hitSlop={6} className="active:opacity-60">
-                        <Image
-                          source={{ uri: p.photoUrl }}
-                          style={{ width: 30, height: 30, borderRadius: 5, transform: [{ rotate: `${p.photoRotation ?? 0}deg` }] }}
-                        />
-                      </Pressable>
-                    ) : null}
-                    <Text className="text-sm text-emerald-700">−{fmt(p.amount)}</Text>
-                    {onEditPayment && canEdit ? (
-                      <Pressable onPress={() => onEditPayment(p)} disabled={updating} className="p-1 active:opacity-60" hitSlop={8}>
-                        <Pencil size={13} color={c.faint} />
-                      </Pressable>
-                    ) : null}
-                    {onDeletePayment && canEdit ? (
-                      <Pressable onPress={() => onDeletePayment(p)} disabled={updating} className="p-1 active:opacity-60" hitSlop={8}>
-                        <Trash2 size={13} color={c.faint} />
-                      </Pressable>
-                    ) : null}
+                // Photo · method over date · amount — two lines so nothing truncates.
+                <View key={p.id} className="flex-row items-center gap-3">
+                  {p.photoUrl && onViewPaymentPhoto ? (
+                    <Pressable onPress={() => onViewPaymentPhoto(p)} hitSlop={6} className="active:opacity-60">
+                      <Image
+                        source={{ uri: p.photoUrl }}
+                        style={{ width: 44, height: 44, borderRadius: 10, transform: [{ rotate: `${p.photoRotation ?? 0}deg` }] }}
+                      />
+                    </Pressable>
+                  ) : (
+                    <View className="w-11 h-11 rounded-xl bg-emerald-500/10 items-center justify-center"><DollarSign size={18} color="#059669" /></View>
+                  )}
+                  <View className="flex-1 min-w-0">
+                    <Text className="text-sm font-semibold text-ink" numberOfLines={1}>{p.method ?? '—'}</Text>
+                    <Text className="text-xs text-faint mt-0.5" numberOfLines={1}>{formatDateShort(p.paidOn, dateLoc)}</Text>
                   </View>
+                  <Text className="text-sm font-semibold text-emerald-600 tabular-nums">−{fmt(p.amount)}</Text>
+                  {onEditPayment && canEdit ? (
+                    <Pressable onPress={() => onEditPayment(p)} disabled={updating} className="p-1 active:opacity-60" hitSlop={8}>
+                      <Pencil size={15} color={c.faint} />
+                    </Pressable>
+                  ) : null}
+                  {onDeletePayment && canEdit ? (
+                    <Pressable onPress={() => onDeletePayment(p)} disabled={updating} className="p-1 active:opacity-60" hitSlop={8}>
+                      <Trash2 size={15} color={c.faint} />
+                    </Pressable>
+                  ) : null}
                 </View>
               ))}
               {invoice.status !== 'paid' ? (
-                <View className="flex-row justify-between pt-1 border-t border-border-soft">
+                <View className="flex-row justify-between pt-3 border-t border-border-soft">
                   <Text className="text-sm font-semibold text-amber-700">{tInv.payments.remaining}</Text>
                   <Text className="text-sm font-semibold text-amber-700 tabular-nums">{fmt(balanceDue)}</Text>
                 </View>

@@ -5,6 +5,7 @@ import { thumbUrl, withThumbPaths } from '@amixos/shared/lib/photoThumbs';
 import { SkeletonImg } from '@/components/ui/SkeletonImg';
 import { ZoomControls } from '@/components/ui/ZoomControls';
 import { useEscapeKey } from '@/lib/useEscapeKey';
+import { usePhotoSwipe } from '@/lib/usePhotoSwipe';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ImagePlus, X, Trash2, RotateCw, ChevronLeft, ChevronRight } from 'lucide-react';
 import { createSupabaseClient } from '@/lib/supabase';
@@ -154,6 +155,8 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
     setViewerIndex(i =>
       i === null ? i : Math.min(Math.max(i + delta, 0), photos.length - 1),
     );
+  // Trackpad two-finger swipe + ← / → change photos (the wheel handler skips it while zoomed).
+  const swipePhoto = usePhotoSwipe(viewerIndex !== null, false, goTo);
 
   // Photos live in a private bucket — resolve short-lived signed URLs.
   const photoUrls = useSignedUrls(supabase, withThumbPaths(photos.map((p) => p.storage_path)));
@@ -293,7 +296,7 @@ export function JobPhotosSection({ jobId, businessId, canWrite }: Props) {
           // Clicking the backdrop closes — but not while zoomed in (the image
           // fills the screen and clicks are pans, not a close gesture).
           onClick={() => { if (zoom === 1) setViewerIndex(null); }}
-          onWheel={onWheelZoom}
+          onWheel={(e) => { if (zoom > 1 || !swipePhoto(e)) onWheelZoom(e); }}
         >
           {/* Top bar — needs z-10: the photo has a CSS transform (rotation),
              which creates a stacking context that would otherwise paint over

@@ -13,7 +13,8 @@ export const clampZoom = (z: number) => Math.min(Math.max(z, MIN), MAX);
  * button resets to fit. Keyboard: + / − / 0 while mounted. `onChange` gets the
  * clamped zoom; the caller re-centers its pan when it returns to 1.
  */
-export function ZoomControls({ zoom, onChange }: { zoom: number; onChange: (z: number) => void }) {
+/** `children` = extra viewer actions (e.g. rotate), shown in the same bar after a divider. */
+export function ZoomControls({ zoom, onChange, children }: { zoom: number; onChange: (z: number) => void; children?: React.ReactNode }) {
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const changeRef = useRef(onChange);
@@ -33,7 +34,7 @@ export function ZoomControls({ zoom, onChange }: { zoom: number; onChange: (z: n
   const btn = 'w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-transparent';
   return (
     <div
-      className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 rounded-full bg-black/60 backdrop-blur px-1.5 py-1"
+      className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 rounded-full bg-[rgba(45,45,48,0.92)] border border-white/15 shadow-lg px-1.5 py-1"
       onClick={e => e.stopPropagation()}
       onDoubleClick={e => e.stopPropagation()}
     >
@@ -49,6 +50,7 @@ export function ZoomControls({ zoom, onChange }: { zoom: number; onChange: (z: n
         onClick={() => onChange(clampZoom(zoom + STEP))} className={btn}>
         <Plus size={18} />
       </button>
+      {children ? <><div className="w-px h-6 bg-white/25 mx-1" />{children}</> : null}
     </div>
   );
 }

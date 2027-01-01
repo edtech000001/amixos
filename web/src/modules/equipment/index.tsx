@@ -12,6 +12,7 @@ import { JOB_PHOTO_MAX_EDGE, JOB_PHOTO_QUALITY } from '@amixos/shared/lib/jobPho
 import { SkeletonImg } from '@/components/ui/SkeletonImg';
 import { ZoomControls } from '@/components/ui/ZoomControls';
 import { useEscapeKey } from '@/lib/useEscapeKey';
+import { usePhotoSwipe } from '@/lib/usePhotoSwipe';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SkeletonCard, SkeletonRow } from '@amixos/shared/ui/Skeleton';
 import { confirm, alertMessage } from '@amixos/shared/ui/confirmBus';
@@ -28,6 +29,7 @@ import {
   Save,
   RotateCw,
   ChevronLeft,
+  Images,
   ChevronRight,
   Check,
   Star,
@@ -258,7 +260,7 @@ function DetailCard({ title, icon: Icon, children }: { title?: string; icon?: Lu
 
 
 // Detail view shows at most this many photo tiles (2 rows of 3).
-const DETAIL_GRID_MAX = 6;
+const DETAIL_PAGE = 3; // detail view: one row of photos, arrows page through the rest
 export default function EquipmentModule() {
   const supabase = createSupabaseClient();
   const { business, user, locations, activeLocationId, myHomeLocationId, currentRole } = useApp();
@@ -290,7 +292,14 @@ export default function EquipmentModule() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   // Full-screen photo viewer (detail view) — index into `photos`, or null.
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // Detail photo row page (3 per page); back to the first page for each item.
+  const [photoPage, setPhotoPage] = useState(0);
+  useEffect(() => { setPhotoPage(0); }, [selected?.id]);
   useEscapeKey(viewerIndex !== null, () => setViewerIndex(null));
+  // "View all" gallery — every photo at once; a tap opens the viewer on top.
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  useEffect(() => { setGalleryOpen(false); }, [selected?.id]);
+  useEscapeKey(galleryOpen && viewerIndex === null, () => setGalleryOpen(false));
 
   // Photos live in a private bucket — sign the list covers + the open
   // equipment's photos together, keyed by storage_path.
@@ -872,6 +881,8 @@ export default function EquipmentModule() {
     setViewerIndex(i =>
       i === null ? i : Math.min(Math.max(i + delta, 0), photos.length - 1),
     );
+  // Trackpad two-finger swipe + ← / → change photos (the wheel handler skips it while zoomed).
+  const swipePhoto = usePhotoSwipe(viewerIndex !== null, false, goTo);
 
   const viewerPhoto = viewerIndex !== null ? photos[viewerIndex] : null;
   const viewerRot = (viewerPhoto?.rotation ?? 0) % 360;
@@ -1306,39 +1317,67 @@ export default function EquipmentModule() {
           // Centered column of grouped cards, mirroring the mobile detail layout.
           <div className="flex flex-col gap-3 w-full max-w-2xl mx-auto">
             {photos.length > 0 ? (
-              <div className="grid grid-cols-3 gap-2">
-                {/* Two rows max so the details below don't get pushed off-screen;
-                   the last tile carries "+N" and opens the viewer, which pages
-                   through the rest. */}
-                {photos.slice(0, DETAIL_GRID_MAX).map((p, idx) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setViewerIndex(idx)}
-                    className="relative aspect-square rounded-lg overflow-hidden bg-border-soft"
-                  >
-                    {/* First photo is the cover/list thumbnail. */}
-                    {idx === 0 ? (
-                      <span className="absolute top-1 left-1 z-10 inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-black/60 text-white">
-                        <Star size={9} fill="currentColor" /> {t.coverBadge}
-                      </span>
+              (() => {
+                const pages = Math.ceil(photos.length / DETAIL_PAGE);
+                const page = Math.min(photoPage, pages - 1);
+                const arrow = 'absolute top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full flex items-center justify-center text-white bg-[rgba(45,45,48,0.92)] border border-white/15 shadow-lg hover:bg-[rgba(60,60,64,0.95)]';
+                return (
+                  <div className="flex flex-col gap-2">
+                    <div className="relative">
+                      <div className="grid grid-cols-3 gap-2">
+                        {photos.slice(page * DETAIL_PAGE, page * DETAIL_PAGE + DETAIL_PAGE).map((p, i) => {
+                          const idx = page * DETAIL_PAGE + i;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => setViewerIndex(idx)}
+                              className="relative aspect-square rounded-lg overflow-hidden bg-border-soft"
+                            >
+                              {/* First photo is the cover/list thumbnail. */}
+                              {idx === 0 ? (
+                                <span className="absolute top-1 left-1 z-10 inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-black/60 text-white">
+                                  <Star size={9} fill="currentColor" /> {t.coverBadge}
+                                </span>
+                              ) : null}
+                              <SkeletonImg
+                                src={thumbUrl(photoUrls, p.storage_path)}
+                                fallbackSrc={photoUrls[p.storage_path]}
+                                onFallback={() => healThumb(supabase, EQUIPMENT_BUCKET, p.storage_path, photoUrls[p.storage_path])}
+                                alt=""
+                                className="w-full h-full object-cover"
+                                style={{ transform: `rotate(${(p.rotation ?? 0) % 360}deg)` }}
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {page > 0 ? (
+                        <button type="button" onClick={() => setPhotoPage(page - 1)} aria-label="Previous photos" className={`${arrow} left-2`}>
+                          <ChevronLeft size={18} />
+                        </button>
+                      ) : null}
+                      {page < pages - 1 ? (
+                        <button type="button" onClick={() => setPhotoPage(page + 1)} aria-label="Next photos" className={`${arrow} right-2`}>
+                          <ChevronRight size={18} />
+                        </button>
+                      ) : null}
+                    </div>
+                    {pages > 1 ? (
+                      <div className="relative flex items-center justify-center gap-1.5 min-h-[28px]">
+                        {Array.from({ length: pages }, (_, i) => (
+                          <button key={i} type="button" onClick={() => setPhotoPage(i)} aria-label={`${i + 1} / ${pages}`}
+                            className={`h-1.5 rounded-full transition-all ${i === page ? 'w-4 bg-primary' : 'w-1.5 bg-border hover:bg-muted'}`} />
+                        ))}
+                        <button type="button" onClick={() => setGalleryOpen(true)}
+                          className="absolute right-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-primary hover:bg-primary/10">
+                          <Images size={14} /> {t.viewAllPhotos.replace('{{n}}', String(photos.length))}
+                        </button>
+                      </div>
                     ) : null}
-                    <SkeletonImg
-                      src={thumbUrl(photoUrls, p.storage_path)}
-                      fallbackSrc={photoUrls[p.storage_path]}
-                      onFallback={() => healThumb(supabase, EQUIPMENT_BUCKET, p.storage_path, photoUrls[p.storage_path])}
-                      alt=""
-                      className="w-full h-full object-cover"
-                      style={{ transform: `rotate(${(p.rotation ?? 0) % 360}deg)` }}
-                    />
-                    {idx === DETAIL_GRID_MAX - 1 && photos.length > DETAIL_GRID_MAX ? (
-                      <span className="absolute inset-0 z-10 flex items-center justify-center bg-black/55 text-white text-2xl font-bold">
-                        +{photos.length - DETAIL_GRID_MAX}
-                      </span>
-                    ) : null}
-                  </button>
-                ))}
-              </div>
+                  </div>
+                );
+              })()
             ) : null}
 
             {/* Vehicle */}
@@ -1444,66 +1483,84 @@ export default function EquipmentModule() {
 
       {/* Full-screen photo viewer — click a detail photo to open; rotate to fix
          orientation (persisted). Mirrors the job-photos viewer. */}
+      {galleryOpen && photos.length > 0 ? (
+        <div className="fixed inset-0 z-[55] bg-black/90 overflow-y-auto" onClick={() => setGalleryOpen(false)}>
+          <div className="sticky top-0 z-10 flex items-center justify-between p-4" onClick={e => e.stopPropagation()}>
+            <span className="px-3 py-1.5 rounded-full text-sm font-semibold bg-[rgba(45,45,48,0.92)] border border-white/15 shadow-lg text-white">{selected?.name} · {photos.length}</span>
+            <button type="button" onClick={() => setGalleryOpen(false)} aria-label={tc.buttons.cancel}
+              className="w-10 h-10 rounded-full bg-[rgba(45,45,48,0.92)] border border-white/15 shadow-lg text-white flex items-center justify-center hover:bg-[rgba(60,60,64,0.95)]">
+              <X size={20} />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 px-4 pb-8 max-w-6xl mx-auto" onClick={e => e.stopPropagation()}>
+            {photos.map((p, idx) => (
+              <button key={p.id} type="button" onClick={() => setViewerIndex(idx)}
+                className="relative aspect-square rounded-xl overflow-hidden bg-white/5 hover:opacity-90 transition">
+                {idx === 0 ? (
+                  <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-black/60 text-white">
+                    <Star size={9} fill="currentColor" /> {t.coverBadge}
+                  </span>
+                ) : null}
+                <SkeletonImg
+                  src={thumbUrl(photoUrls, p.storage_path)}
+                  fallbackSrc={photoUrls[p.storage_path]}
+                  onFallback={() => healThumb(supabase, EQUIPMENT_BUCKET, p.storage_path, photoUrls[p.storage_path])}
+                  alt=""
+                  className="w-full h-full object-cover"
+                  style={{ transform: `rotate(${(p.rotation ?? 0) % 360}deg)` }}
+                />
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {viewerPhoto ? (
         <div
           className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center overflow-hidden"
           // Backdrop click closes — but not while zoomed (clicks are pans then).
           onClick={() => { if (zoom === 1) setViewerIndex(null); }}
-          onWheel={onWheelZoom}
+          onWheel={(e) => { if (zoom > 1 || !swipePhoto(e)) onWheelZoom(e); }}
         >
           {/* Controls need z-10: the photo has a CSS transform (rotation),
              which creates a stacking context that would otherwise paint over
              the counter/buttons since the img comes later in the DOM. */}
           <div className="absolute top-0 inset-x-0 z-10 flex items-center justify-between p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="w-10" />
+            <span className="px-3 py-1.5 rounded-full text-sm font-semibold tabular-nums bg-[rgba(45,45,48,0.92)] border border-white/15 shadow-lg text-white">{(viewerIndex ?? 0) + 1} / {photos.length}</span>
+            {/* X top-right, where people look for it. */}
             <button
               onClick={() => setViewerIndex(null)}
               aria-label={tc.buttons.cancel}
-              className="w-10 h-10 rounded-full bg-white/10 text-white flex items-center justify-center hover:bg-white/20"
+              className="w-10 h-10 rounded-full bg-[rgba(45,45,48,0.92)] border border-white/15 shadow-lg text-white flex items-center justify-center hover:bg-[rgba(60,60,64,0.95)]"
             >
               <X size={20} />
             </button>
-            <span className="text-sm text-white/70">{(viewerIndex ?? 0) + 1} / {photos.length}</span>
-            {canEdit ? (
-              <div className="flex items-center gap-2">
-                {/* Set the current photo as the list/cover thumbnail. */}
-                <button
-                  onClick={() => void setCover(viewerPhoto)}
-                  aria-label={t.setCoverBtn}
-                  title={t.setCoverBtn}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center ${(viewerIndex ?? 0) === 0 ? 'bg-amber-400/90 text-white' : 'bg-white/10 text-white hover:bg-white/20'}`}
-                >
-                  <Star size={18} fill={(viewerIndex ?? 0) === 0 ? 'currentColor' : 'none'} />
-                </button>
-                <button
-                  onClick={() => void rotateCurrent()}
-                  aria-label="Rotate"
-                  className="w-10 h-10 rounded-full bg-white/10 text-white flex items-center justify-center hover:bg-white/20"
-                >
-                  <RotateCw size={18} />
-                </button>
-              </div>
-            ) : <div />}
           </div>
 
-          {/* Zoom buttons for mice without pinch (wheel/double-click still work). */}
-          <ZoomControls zoom={zoom} onChange={z => { setZoom(z); if (z === 1) setPan({ x: 0, y: 0 }); }} />
-
-          {(viewerIndex ?? 0) > 0 ? (
-            <button
-              onClick={(e) => { e.stopPropagation(); goTo(-1); }}
-              className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-white/10 text-white flex items-center justify-center hover:bg-white/20"
-            >
-              <ChevronLeft size={24} />
+          {/* One bottom bar, same as mobile: zoom | ‹ ★ set cover ↻ rotate › */}
+          <ZoomControls zoom={zoom} onChange={z => { setZoom(z); if (z === 1) setPan({ x: 0, y: 0 }); }}>
+            <button type="button" onClick={() => goTo(-1)} disabled={(viewerIndex ?? 0) === 0} aria-label="Previous"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-transparent">
+              <ChevronLeft size={20} />
             </button>
-          ) : null}
-          {(viewerIndex ?? 0) < photos.length - 1 ? (
-            <button
-              onClick={(e) => { e.stopPropagation(); goTo(1); }}
-              className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-white/10 text-white flex items-center justify-center hover:bg-white/20"
-            >
-              <ChevronRight size={24} />
+            {canEdit ? (
+              <>
+                <button type="button" onClick={() => void setCover(viewerPhoto)} aria-label={t.setCoverBtn} title={t.setCoverBtn}
+                  className={`w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/20 ${(viewerIndex ?? 0) === 0 ? 'text-amber-400' : 'text-white'}`}>
+                  <Star size={18} fill={(viewerIndex ?? 0) === 0 ? 'currentColor' : 'none'} />
+                </button>
+                <button type="button" onClick={() => void rotateCurrent()} aria-label="Rotate" title="Rotate 90°"
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/20">
+                  <RotateCw size={18} />
+                </button>
+              </>
+            ) : null}
+            <button type="button" onClick={() => goTo(1)} disabled={(viewerIndex ?? 0) >= photos.length - 1} aria-label="Next"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-transparent">
+              <ChevronRight size={20} />
             </button>
-          ) : null}
+          </ZoomControls>
 
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img

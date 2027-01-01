@@ -487,6 +487,11 @@ export type DashboardDict = {
     duplicateBtn: string;
     autonameDone: string;
     autonameNone: string;
+    autonameReading: string;
+    autonamePreviewTitle: string;
+    autonameApply: string;
+    autonameFromPhoto: string;
+    autonameConsent: string;
     lastEditedLabel: string;
     byUser: string;
     print: string;
@@ -1763,6 +1768,9 @@ export type DashboardDict = {
     totalsOwed: string;
     totalsWaiting: string;
     totalsPaidYear: string;
+    totalsPaidIn: string;
+    allTime: string;
+    totalsPaidAll: string;
     filterAll: string;
     allCompanies: string;
     markPaid: string;
@@ -2983,6 +2991,7 @@ export type DashboardDict = {
       updatedLabel: string;
       setCoverBtn: string;
       coverBadge: string;
+      viewAllPhotos: string;
       serialNumberLabel: string;
       serialNumberPlaceholder: string;
       insuranceHeading: string;
@@ -4246,6 +4255,11 @@ export const dashboard: Record<Locale, DashboardDict> = {
       duplicateBtn: 'Duplicar factura',
       autonameDone: '{{count}} nombre(s) de trabajo actualizados.',
       autonameNone: 'Los nombres ya están correctos.',
+      autonameReading: 'Leyendo fotos de los trabajos…',
+      autonamePreviewTitle: 'Nuevos nombres',
+      autonameApply: 'Aplicar ({{count}})',
+      autonameFromPhoto: 'De la hoja en las fotos',
+      autonameConsent: 'Activa el asistente de IA (Ajustes) para leer las hojas en las fotos. Se usaron solo las reglas de texto.',
       lastEditedLabel: 'Última edición',
       byUser: 'por {{name}}',
       print: 'Imprimir / PDF',
@@ -5490,6 +5504,9 @@ export const dashboard: Record<Locale, DashboardDict> = {
       totalsOwed: 'Por pagar',
       totalsWaiting: 'Esperando pago',
       totalsPaidYear: 'Pagado este año',
+      totalsPaidIn: 'Pagado en',
+      allTime: 'Todo el tiempo',
+      totalsPaidAll: 'Pagado',
       filterAll: 'Todas',
       allCompanies: 'Todas las empresas',
       markPaid: 'Marcar pagada',
@@ -6693,6 +6710,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
           updatedLabel: 'Última edición',
           setCoverBtn: 'Usar como portada',
           coverBadge: 'Portada',
+          viewAllPhotos: 'Ver todas ({{n}})',
           serialNumberLabel: 'Número de serie',
           serialNumberPlaceholder: 'Número de serie',
           insuranceHeading: 'Seguro',
@@ -7985,6 +8003,11 @@ export const dashboard: Record<Locale, DashboardDict> = {
       duplicateBtn: 'Duplicate invoice',
       autonameDone: '{{count}} job name(s) updated.',
       autonameNone: 'Names already look good.',
+      autonameReading: 'Reading job photos…',
+      autonamePreviewTitle: 'New names',
+      autonameApply: 'Apply ({{count}})',
+      autonameFromPhoto: 'From the build sheet in the photos',
+      autonameConsent: 'Turn on the AI assistant (Settings) to read build sheets in photos. Used the text rules only.',
       lastEditedLabel: 'Last edited',
       byUser: 'by {{name}}',
       print: 'Print / PDF',
@@ -9226,6 +9249,9 @@ export const dashboard: Record<Locale, DashboardDict> = {
       totalsOwed: 'Owed',
       totalsWaiting: 'Waiting on payment',
       totalsPaidYear: 'Paid this year',
+      totalsPaidIn: 'Paid in',
+      allTime: 'All time',
+      totalsPaidAll: 'Paid',
       filterAll: 'All',
       allCompanies: 'All companies',
       markPaid: 'Mark paid',
@@ -10429,6 +10455,7 @@ export const dashboard: Record<Locale, DashboardDict> = {
           updatedLabel: 'Last edited',
           setCoverBtn: 'Use as cover',
           coverBadge: 'Cover',
+          viewAllPhotos: 'View all ({{n}})',
           serialNumberLabel: 'Serial number',
           serialNumberPlaceholder: 'Serial number',
           insuranceHeading: 'Insurance',

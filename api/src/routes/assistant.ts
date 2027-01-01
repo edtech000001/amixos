@@ -8,6 +8,7 @@ import { detectVoiceLocale, synthesizeSpeech } from '../lib/assistant/tts';
 import { isAssistantEnabled } from '../lib/assistant/types';
 import type { AssistantChatMessage, AssistantContext, JobDraft, JobUpdateDraft, AssistantDraft } from '../lib/assistant/types';
 import { isJobUpdateDraft } from '../lib/assistant/types';
+import { readBuildSheets } from '../lib/assistant/buildSheet';
 
 // "Ami" — the in-app AI assistant. /chat runs the Claude tool loop (reads +
 // job-draft proposals); /confirm executes a previously proposed draft. All
@@ -171,6 +172,49 @@ assistantRouter.post('/tts', authenticate, ttsLimiter, async (req: AuthRequest, 
   } catch (e) {
     console.error('[assistant/tts]', e);
     return res.status(503).json({ success: false, message: 'tts_unavailable' });
+  }
+});
+
+// Autoname pilot businesses — mirror of AUTONAME_BUSINESS_IDS in
+// shared/src/lib/autoname.ts (the api doesn't depend on @amixos/shared).
+const AUTONAME_BUSINESS_IDS = [
+  'd0f73474-b503-41d5-a33f-8a95fff94c17', // The Pivot Builders & Construction LLC
+  '27e313fa-fd2f-44e8-b47d-31041a16b09f', // Champion Built LLC
+  'bcb5bfdc-af63-4f80-a072-7077b2adaf19', // Blessing Pivots LLC
+];
+const autonameLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 6,
+  keyGenerator: (req) => (req as AuthRequest).user?.id ?? req.ip ?? 'anon',
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// POST /api/v1/assistant/autoname-photos — read pivot build sheets in the
+// invoice's job photos (tower count + customer) for Autoname's proposals.
+// Read-only; the app shows the names and the user applies them.
+assistantRouter.post('/autoname-photos', authenticate, autonameLimiter, async (req: AuthRequest, res: Response) => {
+  if (!requireAiConsent(req, res)) return;
+  const { business_id, job_ids } = req.body ?? {};
+  if (!business_id || typeof business_id !== 'string' || !Array.isArray(job_ids)) {
+    return res.status(400).json({ success: false, message: 'business_id and job_ids required' });
+  }
+  if (!AUTONAME_BUSINESS_IDS.includes(business_id)) {
+    return res.status(403).json({ success: false, message: 'autoname_not_enabled' });
+  }
+  const ids = Array.from(new Set(job_ids.filter((x: unknown): x is string => typeof x === 'string'))).slice(0, 40);
+  try {
+    const role = await getBusinessRole(req.user!.id, business_id);
+    if (!role) return res.status(403).json({ success: false, message: 'Not a member of this business' });
+    const db = rlsClient(req.token!);
+    // Only this business's jobs the caller can see (RLS).
+    const { data: jobs } = await db.from('jobs').select('id').eq('business_id', business_id).in('id', ids);
+    const visible = ((jobs ?? []) as { id: string }[]).map(j => j.id);
+    const reads = await readBuildSheets(db, visible);
+    return res.json({ success: true, data: { reads } });
+  } catch (e) {
+    console.error('[assistant/autoname-photos]', e);
+    return res.status(503).json({ success: false, message: 'autoname_photos_unavailable' });
   }
 });
 

@@ -406,13 +406,18 @@ function ExpiryBadge({ date, expired, soon, renew }: {
   );
 }
 
+// Grey control pill for the photo viewer (same look as web's zoom bar).
+const VIEWER_PILL = { backgroundColor: 'rgba(45,45,48,0.92)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' } as const;
+
 export default function EquipmentScreen() {
   const router = useRouter();
   // ← back to Más when opened from there; hidden when this module is pinned
   // to the dock and opened from it (same rule as the core apps).
   const moreBack = useMoreBack('equipment');
   const insets = useSafeAreaInsets();
-  const { width: screenW, height: screenH } = useWindowDimensions();
+  const { width: winW, height: screenH } = useWindowDimensions();
+  // Viewer pages stop at the side safe areas (iPhone Duo's side strip).
+  const screenW = winW - insets.left - insets.right;
   // Wide screens (iPad, Duo unfolded): list left, detail right.
   const { split, listWidth } = useSplitView();
   const supabase = createSupabaseClient();
@@ -528,6 +533,10 @@ export default function EquipmentScreen() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   // Full-screen photo viewer (detail view) — index into `photos`, or null.
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // Detail photo row: show a swipe arrow until the row is scrolled to its end.
+  const photoRowRef = useRef<ScrollView>(null);
+  const [row, setRow] = useState({ w: 0, content: 0, x: 0 });
+  const rowAtEnd = row.x + row.w >= row.content - 8;
   // Swiping between photos is off while zoomed (one-finger drag pans instead).
   const [zoomed, setZoomed] = useState(false);
   useEffect(() => setZoomed(false), [viewerIndex]); // new page / closed = not zoomed
@@ -1588,7 +1597,12 @@ export default function EquipmentScreen() {
           </View>
           <ScrollView contentContainerClassName="px-5 pt-5 pb-32 gap-4" keyboardShouldPersistTaps="handled">
                 {photos.length > 0 ? (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
+                  <View>
+                  <ScrollView ref={photoRowRef} horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2"
+                    scrollEventThrottle={32}
+                    onScroll={(e) => { const x = e.nativeEvent.contentOffset.x; setRow(r => ({ ...r, x })); }}
+                    onContentSizeChange={(content) => setRow(r => ({ ...r, content }))}
+                    onLayout={(e) => { const w = e.nativeEvent.layout.width; setRow(r => ({ ...r, w })); }}>
                     {photos.map((p, idx) => (
                       <Pressable
                         key={p.id}
@@ -1611,6 +1625,16 @@ export default function EquipmentScreen() {
                       </Pressable>
                     ))}
                   </ScrollView>
+                  {/* More photos off to the right: a grey arrow says "swipe" (tap also scrolls). */}
+                  {!rowAtEnd ? (
+                    <Pressable onPress={() => photoRowRef.current?.scrollToEnd({ animated: true })} hitSlop={8}
+                      accessibilityLabel={t.viewAllPhotos.replace('{{n}}', String(photos.length))}
+                      className="absolute right-2 w-9 h-9 rounded-full items-center justify-center active:opacity-80"
+                      style={{ top: 85 - 18, backgroundColor: 'rgba(45,45,48,0.92)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' }}>
+                      <ChevronRight size={18} color="#FFFFFF" />
+                    </Pressable>
+                  ) : null}
+                  </View>
                 ) : null}
 
                 {/* Vehicle */}
@@ -1733,7 +1757,7 @@ export default function EquipmentScreen() {
         onRequestClose={() => setViewerIndex(null)}
       >
         {/* Gesture handlers inside an RN Modal need their own root view. */}
-        <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000' }}>
+        <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000', paddingLeft: insets.left, paddingRight: insets.right }}>
           <View
             style={{
               paddingTop: insets.top + 8,
@@ -1744,30 +1768,17 @@ export default function EquipmentScreen() {
               justifyContent: 'space-between',
             }}
           >
-            <Pressable onPress={() => setViewerIndex(null)} hitSlop={10}>
-              <X size={26} color="#FFFFFF" />
+            {/* Grey pills (like the zoom bar) so the controls read on any photo. X top-right, where people look. */}
+            <View className="w-10" />
+            <View className="px-3 py-1.5 rounded-full" style={VIEWER_PILL}>
+              <Text className="text-sm font-semibold text-white">
+                {viewerIndex !== null ? `${viewerIndex + 1} / ${photos.length}` : ''}
+              </Text>
+            </View>
+            <Pressable onPress={() => setViewerIndex(null)} hitSlop={10} accessibilityLabel="Close"
+              className="w-10 h-10 rounded-full items-center justify-center active:opacity-80" style={VIEWER_PILL}>
+              <X size={20} color="#FFFFFF" />
             </Pressable>
-            <Text className="text-sm font-medium text-white/80">
-              {viewerIndex !== null ? `${viewerIndex + 1} / ${photos.length}` : ''}
-            </Text>
-            {canEdit ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
-                <Pressable
-                  onPress={() => viewerPhoto && void setCover(viewerPhoto)}
-                  hitSlop={10}
-                  accessibilityLabel={t.setCoverBtn}
-                >
-                  <Star
-                    size={22}
-                    color={viewerIndex === 0 ? '#FBBF24' : '#FFFFFF'}
-                    fill={viewerIndex === 0 ? '#FBBF24' : 'none'}
-                  />
-                </Pressable>
-                <Pressable onPress={rotateCurrent} hitSlop={10} accessibilityLabel="Rotate">
-                  <RotateCw size={22} color="#FFFFFF" />
-                </Pressable>
-              </View>
-            ) : <View />}
           </View>
 
           <View style={{ flex: 1 }}>
@@ -1792,33 +1803,30 @@ export default function EquipmentScreen() {
             />
           </View>
 
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingHorizontal: 12,
-              paddingBottom: insets.bottom + 12,
-            }}
-          >
-            <Pressable
-              onPress={() => goTo(-1)}
-              disabled={viewerIndex === 0}
-              hitSlop={10}
-              className="w-12 h-12 rounded-full items-center justify-center"
-              style={{ backgroundColor: 'rgba(255,255,255,0.12)', opacity: viewerIndex === 0 ? 0.3 : 1 }}
-            >
-              <ChevronLeft size={26} color="#FFFFFF" />
-            </Pressable>
-            <Pressable
-              onPress={() => goTo(1)}
-              disabled={viewerIndex === photos.length - 1}
-              hitSlop={10}
-              className="w-12 h-12 rounded-full items-center justify-center"
-              style={{ backgroundColor: 'rgba(255,255,255,0.12)', opacity: viewerIndex === photos.length - 1 ? 0.3 : 1 }}
-            >
-              <ChevronRight size={26} color="#FFFFFF" />
-            </Pressable>
+          {/* One centered bar in thumb reach: ‹  ★ set cover  ↻ rotate  › */}
+          <View style={{ alignItems: 'center', paddingBottom: insets.bottom + 12 }}>
+            <View className="flex-row items-center gap-1 rounded-full px-1.5 py-1.5" style={VIEWER_PILL}>
+              <Pressable onPress={() => goTo(-1)} disabled={viewerIndex === 0} hitSlop={6} accessibilityLabel="Previous"
+                className="w-11 h-11 rounded-full items-center justify-center active:opacity-70" style={{ opacity: viewerIndex === 0 ? 0.3 : 1 }}>
+                <ChevronLeft size={24} color="#FFFFFF" />
+              </Pressable>
+              {canEdit ? (
+                <Pressable onPress={() => viewerPhoto && void setCover(viewerPhoto)} hitSlop={6} accessibilityLabel={t.setCoverBtn}
+                  className="w-11 h-11 rounded-full items-center justify-center active:opacity-70">
+                  <Star size={22} color={viewerIndex === 0 ? '#FBBF24' : '#FFFFFF'} fill={viewerIndex === 0 ? '#FBBF24' : 'none'} />
+                </Pressable>
+              ) : null}
+              {canEdit ? (
+                <Pressable onPress={rotateCurrent} hitSlop={6} accessibilityLabel="Rotate"
+                  className="w-11 h-11 rounded-full items-center justify-center active:opacity-70">
+                  <RotateCw size={20} color="#FFFFFF" />
+                </Pressable>
+              ) : null}
+              <Pressable onPress={() => goTo(1)} disabled={viewerIndex === photos.length - 1} hitSlop={6} accessibilityLabel="Next"
+                className="w-11 h-11 rounded-full items-center justify-center active:opacity-70" style={{ opacity: viewerIndex === photos.length - 1 ? 0.3 : 1 }}>
+                <ChevronRight size={24} color="#FFFFFF" />
+              </Pressable>
+            </View>
           </View>
         </GestureHandlerRootView>
       </RNModal>
