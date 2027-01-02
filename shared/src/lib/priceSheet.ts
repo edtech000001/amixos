@@ -389,7 +389,31 @@ export function suggestPriceItemDetailed(
   items: PriceSheetItem[],
   /** Higher-signal text (e.g. a job's custom-field VALUES like Project Type). */
   priorityText?: string,
+  /** The line's own words (invoice line description). When given, they decide:
+   *  2+ items matching them equally, or a winner found only in the job's other
+   *  text, is offered to the user instead of auto-picked. */
+  primaryText?: string,
 ): PriceSuggestion {
+  const overall = rankedSuggestion(text, items, priorityText);
+  if (primaryText === undefined) return overall;
+  const own = scoreItems(primaryText, items);
+  if (!own.length) return overall;
+  const ownLen = Math.max(...own.map(s => s.len));
+  const ownTop = own.filter(s => s.len === ownLen).map(s => s.item);
+  const pick = overall.pick?.item;
+  // The job's text picked one of the line's own top matches → trust it when
+  // it's the only one, or a custom field (priority text) named it.
+  if (pick && ownTop.some(i => i.id === pick.id)) {
+    const prioHit = scoreItems(text, [pick], priorityText)[0]?.prio;
+    if (ownTop.length === 1 || prioHit) return overall;
+  }
+  // Ask: the best overall guess first, then the line's own matches.
+  const options = [...(pick ? [pick] : overall.tied), ...ownTop]
+    .filter((i, n, arr) => arr.findIndex(x => x.id === i.id) === n);
+  return options.length > 1 ? { pick: null, tied: options } : overall;
+}
+
+function rankedSuggestion(text: string, items: PriceSheetItem[], priorityText?: string): PriceSuggestion {
   const scored = scoreItems(text, items, priorityText);
   if (!scored.length) return { pick: null, tied: [] };
   scored.sort((a, b) => {

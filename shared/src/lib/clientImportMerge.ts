@@ -58,6 +58,16 @@ export function normalizeKey(s: string | null | undefined): string {
  * a different client, and so is a different person at the same company.
  * Company-only clients key on an empty name. A collision keeps the FIRST id.
  */
+/** Company key: also ignores punctuation and legal endings, so "Valley Pro
+ *  Irrigation, Inc." and "Valley Pro Irrigation" are the same company. */
+export function companyKey(s: string | null | undefined): string {
+  return normalizeKey(s)
+    .replace(/[.,&'"()-]/g, ' ')
+    .replace(/\b(inc|incorporated|llc|l l c|llp|lp|ltd|limited|corp|corporation|co|company)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export interface ClientIndex {
   exact: Map<string, string>;
   byName: Map<string, string>;
@@ -69,7 +79,7 @@ export function buildClientIndex(clients: ExistingClientLite[]): ClientIndex {
   const put = (m: Map<string, string>, k: string, id: string) => { if (k && !m.has(k)) m.set(k, id); };
   for (const c of clients) {
     const name = normalizeKey(`${c.first_name} ${c.last_name ?? ''}`);
-    const co = normalizeKey(c.company);
+    const co = companyKey(c.company);
     if (name || co) put(index.exact, `${name}|${co}`, c.id);
     put(index.byName, name, c.id);
     put(index.byCompany, co, c.id);
@@ -79,9 +89,9 @@ export function buildClientIndex(clients: ExistingClientLite[]): ClientIndex {
 
 /**
  * The existing client this row refers to, or null when it is new.
- * `possible` = the FILE is missing the name or the company, so only half could
- * be compared (name matches but the file has no company, or the reverse). The
- * user decides whether those are the same client or a new one.
+ * `possible` = only half could be confirmed: the name matches but the company
+ * is missing or different, or the file has only a company. The user decides
+ * whether those are the same client or a new one.
  */
 export function matchExistingClient(
   index: ClientIndex,
@@ -89,11 +99,13 @@ export function matchExistingClient(
   company: string | null | undefined,
 ): { id: string; possible: boolean } | null {
   const name = normalizeKey(fullName);
-  const co = normalizeKey(company);
+  const co = companyKey(company);
   if (!name && !co) return null;
   const exact = index.exact.get(`${name}|${co}`);
   if (exact) return { id: exact, possible: false };
-  const half = name && !co ? index.byName.get(name) : !name && co ? index.byCompany.get(co) : undefined;
+  // Half match → ask: the file lacks one of the two, or the same person is
+  // listed under a differently spelled company ("Valley Pro" vs "Valley Pro Irrigation").
+  const half = name ? index.byName.get(name) : index.byCompany.get(co);
   return half ? { id: half, possible: true } : null;
 }
 

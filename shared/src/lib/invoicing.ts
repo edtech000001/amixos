@@ -1124,7 +1124,7 @@ export async function autopriceInvoice(
     const jctx = li.job_id ? jobById.get(li.job_id) : undefined;
     const ctx = jctx?.context ?? '';
     const matchText = `${li.description ?? ''} ${ctx}`;
-    const sug = suggestPriceItemDetailed(matchText, opts.items, jctx?.cfText);
+    const sug = suggestPriceItemDetailed(matchText, opts.items, jctx?.cfText, li.description ?? '');
     // Unique match → price it.
     if (sug.pick) { matched++; next.push(...priceWith(li, sug.pick.item, jctx, matchText)); return; }
     // Ambiguous tie → use the user's pick if we have one, else offer the options.
